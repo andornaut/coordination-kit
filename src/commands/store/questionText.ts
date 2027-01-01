@@ -65,10 +65,8 @@ export function listText(
   _find: SessionLookup,
   { about, values: { state } }: Asked,
 ): string {
-  const noun =
-    state === undefined ? "question" : `${String(state).split(",").join(" or ")} question`;
   return textOf([
-    titled(counted(questions.length, noun), about),
+    titled(counted(questions.length, `${String(state ?? "pending")} question`), about),
     ...questions.flatMap(questionLines),
   ]);
 }

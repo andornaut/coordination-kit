@@ -37,7 +37,7 @@ so their form is free.
 - `work list` combines committed work files and store records into one milestone per item.
   It reads the default branch and branches of items requiring pull requests. For open items with a
   passing required review, it checks whether the review still applies.
-  It lists open items for the current project by default. Use `--all` for every project or
+  It lists the open items of every project by default. Name projects to list only theirs, and use
   `--state closed` for closed items. `work show` includes the store record for one item.
 - `status` checks sessions and launch state in parallel, allowing five seconds for launch sources.
   It reads Git and the remaining sources, then queries GitHub for required pull requests.

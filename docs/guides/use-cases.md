@@ -142,7 +142,7 @@ CK work list
 CK work show WORK_ID
 ```
 
-`CK work list` shows the project's open items. If the fix is `in-progress` but `blocked`, `CK work show` gives the
+`CK work list` shows the open items of every project. If the fix is `in-progress` but `blocked`, `CK work show` gives the
 reason and names the session that has it. You can also see whether its worktree has uncommitted changes.
 
 ## Follow up with the agent already working on the project
@@ -158,13 +158,13 @@ The message goes to the assigned session while it runs. If another session takes
 item. Open messages survive session restarts.
 
 Note the message ID. If the `Delivery` line says `waits`, the message is already queued. If it says `woke`, that
-doesn't mean the agent read the message. To check, look for the ID in the history:
+doesn't mean the agent read the message. To check, show the message:
 
 ```bash
-CK msg history PROJECT
+CK msg show MESSAGE_ID
 ```
 
-`took` means a session read the message. `closed` means the message was marked as handled. Neither tells you
+`State: taken by` means a session read the message. `State: closed` means the message was marked as handled. Neither tells you
 whether the agent tested the example. Look for the results in the completed work file.
 
 ## Have another agent review the fix
@@ -222,7 +222,7 @@ problem but not its ID:
 
 ```bash
 CK work list --state closed
-CK work list 'invoice exports'
+CK work list --match 'invoice exports'
 ```
 
 Use just the ID after `:` on the matching line as `WORK_ID` to check how the item ended:

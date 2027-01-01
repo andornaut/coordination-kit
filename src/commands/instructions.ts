@@ -10,7 +10,7 @@ import { USE_INSTRUCTIONS } from "./useInstructions.ts";
 import { WORK_INSTRUCTIONS } from "./workInstructions.ts";
 
 /** Each text by its name, with the line that `instructions list` prints. */
-const INSTRUCTIONS = {
+export const INSTRUCTIONS = {
   review: { summary: "how to review a change", text: REVIEW_INSTRUCTIONS },
   setup: {
     summary: "how to set up the kit, add to a workspace and upgrade the kit",

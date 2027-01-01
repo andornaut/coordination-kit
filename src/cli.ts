@@ -27,8 +27,8 @@ import {
   type Command,
   commandOf,
   COMMANDS,
-  commandUsage,
   NOT_BY_HAND,
+  notesOf,
   SPECS,
   synopsis,
   WORKSPACE_OPTION,
@@ -62,61 +62,84 @@ import { workspaceMove } from "./commands/workspaceMove.ts";
 import { PACKAGE, userCommand } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { currentWorkspace, initRoot } from "./core/cli/root.ts";
+import { textOf } from "./core/cli/text.ts";
+import { folded, foldedUsage } from "./core/cli/usage.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
 import { rememberWorkspace } from "./core/configuration/findWorkspace.ts";
 import { errorMessage } from "./core/errors.ts";
 import { readJsonIfExists, realpathIfExists } from "./core/files/durable.ts";
 import { isRecord } from "./core/validate.ts";
-function describeCommand(command: Command): string[] {
-  return [...synopsis(command).map((line) => `  ${line}`), `      ${SPECS[command].summary}`];
-}
+const BINARY = "coordination-kit";
 
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
   `  ${`--${WORKSPACE_OPTION} DIR`.padEnd(20)}The workspace; else COORDINATION_KIT_WORKSPACE, else that of the working`,
-  "                      directory, or of what the command names. Needed only for another workspace. A linked",
-  "                      worktree means the primary checkout.",
+  "                      directory, or of what the command names. Needed only for another workspace.",
+  "                      A linked worktree means the primary checkout.",
   "  --format text|json  Text by default; JSON for programs. No effect on wake next, completion,",
   "                      harness extension and service unit, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
   "  --version           The version; with --format json, {schema, version, interface, distSha256}.",
 ].join("\n");
 
-function topicHelp(words: readonly string[]): string | undefined {
-  const found = commandOf(words);
-  if (found !== undefined && found.rest.length === 0) {
-    const { command } = found;
-    const children = COMMANDS.filter((name) => name.startsWith(`${command} `));
-    return [
-      commandUsage(command),
-      "",
-      SPECS[command].summary,
-      "",
-      GLOBAL_HELP,
-      ...children.flatMap(describeCommand),
-      "",
-    ].join("\n");
-  }
-  if (words.length === 0 || words.some((word) => !word || word.includes(" "))) {
-    return undefined;
-  }
-  const topic = words.join(" ");
-  const commands = COMMANDS.filter((name) => name.startsWith(`${topic} `));
-  if (commands.length === 0) {
-    return undefined;
-  }
-  return [
-    `usage: coordination-kit [GLOBAL] ${topic} VERB [options]`,
-    "",
-    ...commands.flatMap(describeCommand),
-    "",
-    `Run coordination-kit ${topic} VERB --help for its syntax and the global options.`,
-    "",
-  ].join("\n");
+/** The commands of TOPIC, without those that nobody types unless it has no others. */
+function commandsOf(topic: string): readonly Command[] {
+  const all = COMMANDS.filter((name) => name.startsWith(`${topic} `));
+  const typed = all.filter((name) => !NOT_BY_HAND.includes(name));
+  return typed.length === 0 ? all : typed;
 }
 
-const USAGE = [
-  "usage: coordination-kit [GLOBAL] COMMAND [options]",
+const verbsOf = (topic: string): string =>
+  commandsOf(topic)
+    .map((name) => name.slice(topic.length + 1))
+    .join(", ");
+
+const commandHelp = (command: Command): string[] => [
+  ...synopsis(command).flatMap((line, index) =>
+    foldedUsage(`${index === 0 ? "usage:" : "      "} ${BINARY} ${line}`, " ".repeat(11)),
+  ),
+  "",
+  SPECS[command].summary,
+  "",
+  ...notesOf(command).flatMap((note) => folded(`  ${note}`, "    ")),
+  ...(notesOf(command).length === 0 ? [] : [""]),
+  `Global options, such as --${WORKSPACE_OPTION} and --format: run ${BINARY} help.`,
+];
+
+/** The help of a command or of a topic; undefined for other words. */
+function helpOf(words: readonly string[]): string | undefined {
+  const found = commandOf(words);
+  if (found !== undefined && found.rest.length === 0) {
+    return textOf(commandHelp(found.command));
+  }
+  const topic = words.join(" ");
+  const commands = commandsOf(topic);
+  return commands.length === 0
+    ? undefined
+    : textOf([
+        `usage: ${BINARY} [GLOBAL] ${topic} VERB [options]`,
+        "",
+        ...commands.flatMap((command) => [
+          ...synopsis(command).flatMap((line) => foldedUsage(`  ${line}`, "    ")),
+          `      ${SPECS[command].summary}`,
+        ]),
+        "",
+        `Run ${BINARY} ${topic} VERB --help for details.`,
+      ]);
+}
+
+/** The first words of the commands that a person types, and the verbs of each topic among them. */
+const TOPICS = [
+  ...new Set(
+    COMMANDS.filter((name) => !NOT_BY_HAND.includes(name)).map((name) => name.split(" ")[0]!),
+  ),
+];
+
+const USAGE = textOf([
+  `usage: ${BINARY} [GLOBAL] COMMAND [options]`,
+  "",
+  "Coordination Kit connects the agent sessions on this machine: they exchange messages, share work",
+  "and run in tmux or on a Pi Roam server.",
   "",
   "Examples:",
   "  coordination-kit init               Make this repository a workspace, or refresh and",
@@ -131,26 +154,19 @@ const USAGE = [
   "  coordination-kit instructions show use",
   "                                      Tell an agent without a role how to use the kit",
   "",
-  "A command without a noun, such as init, check or status, acts on the whole workspace. One with a",
-  "noun, such as session start or project add, acts on something in it.",
-  "",
-  "Topics:",
-  "  Workspace           init, status, check, workspace",
-  "  Structure           project, role",
-  "  Sessions            session, wake",
-  "  Coordination        msg, question, instructions",
-  "  Work                work, summary",
-  "  Maintenance         store, service, completion",
+  "Commands:",
+  `  ${TOPICS.filter((topic) => verbsOf(topic) === "").join(", ")}`,
+  ...TOPICS.filter((topic) => verbsOf(topic) !== "").map(
+    (topic) => `  ${topic.padEnd(14)}${verbsOf(topic)}`,
+  ),
   "",
   "Run by harnesses and the shell, not by hand:",
   `  ${NOT_BY_HAND.join(", ")}`,
   "",
-  "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
-  "Try coordination-kit help work or coordination-kit help work list.",
+  "Use help TOPIC for a topic's commands, or help TOPIC VERB for the details of one.",
   "",
   GLOBAL_HELP,
-  "",
-].join("\n");
+]);
 const {
   sessionInstruct,
   sessionObserve,
@@ -329,12 +345,7 @@ function unknownCommand(io: Io, words: readonly string[]): number | undefined {
   }
   // The hint names the help of the topic the word follows, or the top-level help.
   const topic = known.length === 0 ? null : known.join(" ");
-  const verbs =
-    topic === null
-      ? ""
-      : `; ${topic} takes ${COMMANDS.filter((name) => name.startsWith(`${topic} `))
-          .map((name) => name.slice(topic.length + 1))
-          .join(", ")}`;
+  const verbs = topic === null ? "" : `; ${topic} takes ${verbsOf(topic)}`;
   return usage(io, topic, new Usage(`unknown command ${JSON.stringify(word)}${verbs}`));
 }
 
@@ -354,7 +365,7 @@ function helpAnywhere(io: Io, args: readonly string[]): number | undefined {
   if (found === undefined && known.length < words.length) {
     return unknownCommand(io, words);
   }
-  io.out(known.length === 0 ? USAGE : topicHelp(known)!);
+  io.out(known.length === 0 ? USAGE : helpOf(known)!);
   return EXIT_OK;
 }
 
@@ -561,12 +572,15 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
       io.out(USAGE);
       return EXIT_OK;
     }
-    const topic = topicHelp(args.slice(1));
-    if (topic !== undefined) {
-      io.out(topic);
+    const words = args.slice(1);
+    const text = helpOf(words);
+    if (text !== undefined) {
+      io.out(text);
       return EXIT_OK;
     }
-    return unknownCommand(io, args.slice(1)) ?? usage(io, null, new Usage("help takes only words"));
+    const problem =
+      commandOf(words) === undefined ? "help takes only words" : "unexpected argument";
+    return unknownCommand(io, words) ?? usage(io, null, new Usage(problem));
   }
   const found = commandOf(args);
   if (found === undefined) {

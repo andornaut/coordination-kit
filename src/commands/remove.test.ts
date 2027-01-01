@@ -103,14 +103,14 @@ describe("project remove", () => {
     writeWakeFile(TEST_CLOCK, layout, { count: 1, session: TECH_SESSION });
     const closedIds = async () =>
       (
-        (await operator("work", "list", "--all", "--state", "closed")).json!.items as {
+        (await operator("work", "list", "--state", "closed")).json!.items as {
           id: string;
         }[]
       ).map(({ id }) => id);
     // A project that is not configured lists only its started, unfinished records.
     expect(await closedIds()).toContain("sg-0001");
     expect(await closedIds()).not.toContain("ok-0001");
-    const listed = await operator("work", "list", "--all");
+    const listed = await operator("work", "list");
     expect(listed.json!.items).toContainEqual(
       expect.objectContaining({ project: "old-kit", id: "ok-0002" }),
     );
@@ -146,7 +146,7 @@ describe("project remove", () => {
     for (const argv of [
       ["session", "list"],
       ["status"],
-      ["work", "list", "--all"],
+      ["work", "list"],
       ["msg", "list"],
       ["question", "list"],
       ["store", "verify"],
@@ -208,12 +208,12 @@ describe("project remove", () => {
     const operator = cli(root);
     append(root, work(KIT, "sk-0001", KIT, true));
     expect((await operator("project", "rename", KIT, "paint-kit")).code).toBe(EXIT_OK);
-    const listed = await operator("work", "list", "--all", "--state", "closed");
+    const listed = await operator("work", "list", "--state", "closed");
     expect(listed.json!.items).toMatchObject([{ project: "paint-kit", id: "sk-0001" }]);
     const removed = await operator("project", "remove", "paint-kit");
     expect(removed.code, removed.err).toBe(EXIT_OK);
     expect(removed.json).toMatchObject({ project: "paint-kit", roles: ["paint-kit"] });
-    const closed = await operator("work", "list", "--all", "--state", "closed");
+    const closed = await operator("work", "list", "--state", "closed");
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json!.items).toEqual([]);
     expect((await operator("project", "rename", KIT, "brush-kit")).err).toBe(

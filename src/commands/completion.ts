@@ -12,6 +12,7 @@ import { type Layout, loadLayout, roleAddresses } from "../core/configuration/la
 import { realpathIfExists } from "../core/files/durable.ts";
 import { type GitRunner, localGit } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
+import { HARNESSES } from "../registry/schema.ts";
 import { Store } from "../store/db.ts";
 import { listQuestions } from "../store/decisions/questions.ts";
 import { messageRows } from "../store/messages/messages.ts";
@@ -284,6 +285,7 @@ const SOURCES: Readonly<Record<string, Source>> = {
   DIR: files,
   DURATION: nothing,
   FILE: files,
+  HARNESS: () => HARNESSES,
   ID: nothing,
   "ID=local|published": (lookup) =>
     workItems(lookup).flatMap((id) => [`${id}=local`, `${id}=published`]),
@@ -302,13 +304,11 @@ const SOURCES: Readonly<Record<string, Source>> = {
   "PROJECT/OLD": roles,
   "PROJECT/ROLE": roles,
   REASON: nothing,
-  REF: nothing,
   ROLE: nothing,
   SHORT: nothing,
   TEXT: nothing,
   WORD: nothing,
   WORK: workItems,
-  "[PROJECT:]WORK_ID": workItems,
   // The ID of a new item, which only its project is known of.
   "[WORK]": (lookup) => projectIds(lookup).map((id) => `${id}:`),
   "harness HARNESS": () => RELAY_HARNESSES,
@@ -320,7 +320,7 @@ const SOURCES: Readonly<Record<string, Source>> = {
   "question ID": pendingQuestions,
   // The ID of a new question.
   "question [ID]": nothing,
-  "session [PROJECT:]WORK_ID": roleItems,
+  "session WORK": roleItems,
   "work close WORK": closableItems,
 };
 

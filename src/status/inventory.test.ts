@@ -188,7 +188,7 @@ describe("work inventory", () => {
     const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "Item", "approved") } });
     renameSync(fixture.game, join(fixture.base, "moved-checkout"));
     const io = liveIo(fixture, fixture.root);
-    expect(await main(io, ["--format=json", "work", "list", "--all"])).toBe(EXIT_INVALID);
+    expect(await main(io, ["--format=json", "work", "list"])).toBe(EXIT_INVALID);
     expect(io.output().err).toBe("coordination-kit: game-coordinator: status-incomplete\n");
     const listed = JSON.parse(io.output().out);
     expect(listed.projects).toContainEqual(

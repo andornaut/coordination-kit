@@ -65,7 +65,7 @@ import {
 } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { failureReason } from "./failure.ts";
-import { readWorkFile } from "./itemFiles.ts";
+import { itemWorkFiles, readWorkFile } from "./itemFiles.ts";
 import { type Pulled, pullJournal } from "./journalSync.ts";
 import { needs, planOf } from "./needs.ts";
 import { startWarning, type TakeWarning, UNCHECKED } from "./otherStart.ts";
@@ -93,16 +93,43 @@ import { REVIEW_NEEDS, reviewRequest, type ReviewState, reviewState } from "./re
 import { reviewerOf, runReviewer } from "./reviewer.ts";
 import { itemWorktree, listedWorktree, removalCommand } from "./worktree.ts";
 
+/** That another of `projects` than `project` has the item `id`, and what to give then, or null. */
+function inOther(
+  git: GitRunner,
+  projects: readonly Project[],
+  project: Project,
+  id: string,
+): string | null {
+  const other = projects.find((each) => {
+    try {
+      return each !== project && itemWorkFiles(git, each).files.has(id);
+    } catch {
+      // A project that cannot be read has nothing to suggest.
+      return false;
+    }
+  });
+  return other === undefined
+    ? null
+    : `project ${project.id} has no item ${id}; for that of project ${other.id} give ${other.id}:${id}`;
+}
+
 /** The role that owns an open work item; a missing or closed item is `work-not-open`. */
 export function openWorkTarget(
   git: GitRunner,
   layout: Layout,
   ref: WorkRef,
 ): { owner: string; ref: WorkRef } {
-  const project = projectNamed(listProjects(git, layout), ref.repository);
+  const projects = listProjects(git, layout);
+  const project = projectNamed(projects, ref.repository);
   projectCheckout(project);
   const file = readWorkFile(git, project, ref.id);
-  if (file === null || !isOpen(file.status)) {
+  if (file === null) {
+    const other = inOther(git, projects, project, ref.id);
+    throw other === null
+      ? new StoreError("work-not-open")
+      : new ReasonedStoreError("work-not-open", other);
+  }
+  if (!isOpen(file.status)) {
     throw new StoreError("work-not-open");
   }
   const owner = workOwner(project, file.fields);
@@ -125,7 +152,11 @@ interface Target {
  * working tree, or on a branch without asking for a pull request, does not count. The reason says when
  * the summaries on that branch cover the item.
  */
-function workFileMissing(git: GitRunner, project: Project, id: string): ReasonedStoreError {
+function workFileMissing(
+  { git, projects }: WorkContext,
+  project: Project,
+  id: string,
+): ReasonedStoreError {
   const covered = committedCovers(git, project);
   if (covered === null) {
     throw indexInvalid(`on ${project.branch}`);
@@ -136,8 +167,9 @@ function workFileMissing(git: GitRunner, project: Project, id: string): Reasoned
       covered.has(id)
         ? `docs/summaries of project ${project.id} covers this work; ` +
             `${workFilePath(project, id)} is in the Git history`
-        : `${workFilePath(project, id)} is not committed on branch ${project.branch} of project ${project.id}; ` +
-            "a work file counts once it is committed there",
+        : (inOther(git, projects, project, id) ??
+            `${workFilePath(project, id)} is not committed on branch ${project.branch} of project ${project.id}; ` +
+              "a work file counts once it is committed there"),
     ),
   );
 }
@@ -148,7 +180,7 @@ function target(context: WorkContext, item: ItemRef): Target {
   const ref = checkRef({ id: item.id, repository: item.project.id });
   const file = readWorkFile(context.git, item.project, item.id);
   if (file === null) {
-    throw workFileMissing(context.git, item.project, item.id);
+    throw workFileMissing(context, item.project, item.id);
   }
   const owner = workOwner(item.project, file.fields);
   if (owner === null) {

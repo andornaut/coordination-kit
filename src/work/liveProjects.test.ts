@@ -78,8 +78,8 @@ describe("projects sharing one checkout", () => {
     const beta = liveIo(fixture, join(fixture.root, "projects/beta"));
     expect(await main(beta, ["--format=json", "work", "take", "al-0001"])).toBe(EXIT_REFUSED);
     expect(beta.output().err).toBe(
-      '{"error":"work-file-missing","reason":"projects/beta/docs/work/al-0001.md is not committed ' +
-        'on branch main of project beta; a work file counts once it is committed there"}\n',
+      '{"error":"work-file-missing","reason":"project beta has no item al-0001; ' +
+        'for that of project alpha give alpha:al-0001"}\n',
     );
     expect((await workTake(alpha, itemOf(alpha, "beta", "be-0001"))).project).toBe("beta");
     commit(fixture.root, "Finish al-0001", {
@@ -89,10 +89,9 @@ describe("projects sharing one checkout", () => {
     expect(closed.record).toMatchObject({ repository: "alpha", state: "finished" });
     const listed = async (...argv: string[]) => {
       const io = liveIo(fixture, fixture.root);
-      expect(
-        await main(io, ["--format=json", "work", "list", "--all", ...argv]),
-        io.output().err,
-      ).toBe(EXIT_OK);
+      expect(await main(io, ["--format=json", "work", "list", ...argv]), io.output().err).toBe(
+        EXIT_OK,
+      );
       const { items } = JSON.parse(io.output().out) as {
         items: { project: string; id: string; milestone: string }[];
       };
@@ -185,7 +184,7 @@ describe("work-file owners after a rename", () => {
       "role: art\n",
     );
 
-    const listed = await run("work", "list", "--all");
+    const listed = await run("work", "list");
     expect(listed.exit, listed.err).toBe(EXIT_OK);
     expect(JSON.parse(listed.out).items).toMatchObject([{ id: "sg-0003", owner: painter }]);
     const shown = await run("work", "show", `${GAME}:sg-0003`);

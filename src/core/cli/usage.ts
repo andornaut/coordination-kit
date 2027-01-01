@@ -5,7 +5,10 @@ import type { ParseArgsConfig } from "node:util";
 export type Options = NonNullable<ParseArgsConfig["options"]>;
 
 export interface CommandSpec {
+  /** One short sentence. */
   readonly summary: string;
+  /** The rest, which only the help of the command prints. */
+  readonly notes?: readonly string[];
   readonly values?: Readonly<Record<string, string>>;
   readonly options: Options;
   /**
@@ -25,7 +28,7 @@ function flag(
   // An upper-case token such as `ID`, `PROJECT/OLD`, `ADDRESS...` or `[ADDRESS...]` names a
   // positional argument and prints as written.
   if (/^(?:[A-Z][A-Z_/]*(?:\.\.\.)?|\[[A-Z][A-Z_/]*(?:\.\.\.)?\])$/.test(token)) {
-    return token;
+    return spec.values?.[token] ?? token;
   }
   const optional = token.endsWith("?");
   const names = optional ? token.slice(0, -1) : token;
@@ -59,9 +62,26 @@ export function formSynopsis(
   );
 }
 
-/** The usage text a command prints with a usage error: one `BINARY ...` line per form. */
-export function usageText(binary: string, lines: readonly string[]): string {
-  return lines
-    .map((line, index) => `${index === 0 ? "usage:" : "      "} ${binary} ${line}`)
-    .join("\n");
+/** The widest line of help. */
+const WIDTH = 100;
+
+/** The lines of `text`, broken at the spaces that `at` matches; each after the first starts with `hang`. */
+export function folded(text: string, hang: string, at = /(?<=\S) /u): string[] {
+  const lines: string[] = [];
+  let line: string | undefined;
+  for (const part of text.split(at)) {
+    if (line === undefined) {
+      line = part;
+    } else if (`${line} ${part}`.length > WIDTH) {
+      lines.push(line);
+      line = `${hang}${part}`;
+    } else {
+      line += ` ${part}`;
+    }
+  }
+  return [...lines, line!];
 }
+
+/** As `folded`, for a usage line, which breaks only before an option or an optional argument. */
+export const foldedUsage = (line: string, hang: string): string[] =>
+  folded(line, hang, /(?<!\|) (?=\[|\(|--)/u);

@@ -531,6 +531,9 @@ function historyDetail(event: Pick<StoredEvent, "kind" | "payload">): JsonObject
   return payload;
 }
 
+/** How many events a history has without a limit. */
+export const HISTORY_LIMIT = 50;
+
 /** The newest message events a history selects, and how many older ones the limit left out. */
 export interface History {
   readonly events: HistoryEntry[];
@@ -540,7 +543,7 @@ export interface History {
 
 /**
  * Message events in seq order, optionally touching one of `roles` (as sender, recipient, reader
- * or actor) and at or after `since`: the newest `limit` of them, 1000 by default.
+ * or actor) and at or after `since`: the newest `limit` of them.
  */
 export function messageHistory(
   store: Store,
@@ -563,7 +566,7 @@ export function messageHistory(
       typeof event.payload.id === "string" ? messageRow(store, event.payload.id) : undefined;
     return roles.has(row?.from_address) || roles.has(row?.to_address);
   });
-  const omitted = Math.max(0, selected.length - (options.limit ?? 1000));
+  const omitted = Math.max(0, selected.length - (options.limit ?? HISTORY_LIMIT));
   return {
     events: selected.slice(omitted).map((event) => ({
       actor: { address: event.actor.address },

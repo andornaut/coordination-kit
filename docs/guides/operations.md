@@ -5,13 +5,13 @@ checkout of a project. [Commands](../reference/commands.md) gives each command's
 
 ## Check what needs attention
 
-| Question                                   | Command                         | Reports                                                                   |
-| ------------------------------------------ | ------------------------------- | ------------------------------------------------------------------------- |
-| What needs my attention now?               | `coordination-kit status`       | Questions, unread messages, sessions, work, the runner and the next step  |
-| Is the setup sound?                        | `coordination-kit check`        | Configuration errors, invalid work files and missing prerequisites        |
-| Which work items are open?                 | `coordination-kit work list`    | The project's open items with their milestones; `--all` for every project |
-| What is the state of one item?             | `coordination-kit work show ID` | Owner, state, store record, assignee, branch and worktree                 |
-| What happened to one message and its wake? | `coordination-kit msg show ID`  | The message, who has it, and the outcome and reason of its latest wake    |
+| Question                                   | Command                         | Reports                                                                            |
+| ------------------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------- |
+| What needs my attention now?               | `coordination-kit status`       | Questions, unread messages, sessions, work, the runner and the next step           |
+| Is the setup sound?                        | `coordination-kit check`        | Configuration errors, invalid work files and missing prerequisites                 |
+| Which work items are open?                 | `coordination-kit work list`    | The open items of every project with their milestones; `work list PROJECT` for one |
+| What is the state of one item?             | `coordination-kit work show ID` | Owner, state, store record, assignee, branch and worktree                          |
+| What happened to one message and its wake? | `coordination-kit msg show ID`  | The message, who has it, and the outcome and reason of its latest wake             |
 
 A starting session rebuilds its state from `git worktree list`, `work list`, `status ADDRESS` and the reasons of blocked
 items, so record a wait with `work block ID --reason TEXT`.
@@ -98,7 +98,7 @@ Commands can then fail with `registry-role-unconfigured`. The messages and quest
 A project belongs to [one workspace](../reference/configuration.md#one-workspace-per-project). In the workspace that it goes to:
 
 1. Stop its sessions: `coordination-kit session stop PROJECT --workspace OLD_ROOT`.
-2. Run `coordination-kit project add PATH --move`. `--move --from OLD_ROOT` brings every project of that workspace instead.
+2. Run `coordination-kit project add PATH --move`. `project add --from OLD_ROOT` brings every project of that workspace instead.
    Use a plain shell or a session of this workspace's [coordinator](../reference/configuration.md#coordinator).
 3. Commit the configuration of both workspaces.
 4. Run `coordination-kit session start PROJECT`.

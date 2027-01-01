@@ -60,7 +60,7 @@ at `.`.
   lands in a public work file (ck-0018).
 - New implementation work states its checks and expected evidence in a Verification section directly
   before Outcome (ck-0081). `work new` writes both sections, and `check` does not require them.
-- `work list TEXT` finds open and closed items by ID or title with one deterministic ranking
+- `work list --match TEXT` finds open and closed items by ID or title with one deterministic ranking
   (ck-0203). Writes still need exact IDs (ck-0074).
 - Generated evidence is retired after release unless a current consumer or an open decision needs it
   (ck-0123).

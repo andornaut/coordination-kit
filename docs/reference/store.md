@@ -330,7 +330,7 @@ with the form.
 
 ### Lists
 
-[`question list [ADDRESS...]`](commands.md#question-list) takes no caller. `PROJECT` selects every role
+[`question list [ADDRESS...]`](commands.md#question-list) takes no caller and lists the pending questions by default. `PROJECT` selects every role
 of the project. An absent store reads as empty.
 
 ## Sessions

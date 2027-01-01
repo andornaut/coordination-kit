@@ -231,7 +231,7 @@ This example assumes you can push to `main` on `origin`. If your project require
 
    It then prints the command that removes the item's worktree and branch. Run it yourself.
 
-Use `work list` to see open items or `work list "service settings"` to search by ID or title, including closed items.
+Use `work list` to see open items or `work list --match "service settings"` to search by ID or title, including closed items.
 
 - To assign the item to a session and notify it, run `work take ID --harness HARNESS`.
 - To record a delay, run `work block ID --reason TEXT`.

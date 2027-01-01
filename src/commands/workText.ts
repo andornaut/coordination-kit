@@ -34,9 +34,6 @@ import type { PlanState } from "../workfiles/files.ts";
 import type { Asked } from "./args.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 
-/** The one project of several whose items `work list` shows, or null; kept out of the JSON report. */
-export const onlyProject = Symbol("onlyProject");
-
 /** The checkout that holds the item's work file, null for one on the item's branch; kept out of the JSON report. */
 export const checkout = Symbol("checkout");
 
@@ -449,27 +446,24 @@ interface Listing {
   }[];
   readonly complete: boolean;
   readonly items: readonly ListedItem[];
-  /** The TEXT the items match; absent or null for a list by state. */
+  /** The TEXT that the items match; absent or null for a list by state. */
   readonly query?: string | null;
   readonly store: { readonly status: string; readonly reason?: string };
   readonly warnings: readonly Problem[];
-  readonly [onlyProject]: string | null;
 }
 
 /**
- * The count, with the TEXT the items match, one line per item, then what could not be read and
- * whether other projects are left out.
+ * The count, with the TEXT that the items match, one line per item, then what could not be read.
  */
 export function listText(
   result: Listing,
   find: SessionLookup,
   { about, values: { state } }: Asked,
 ): string {
-  const only = result[onlyProject];
   const noun = state === "closed" ? "closed work item" : "work item";
   const matching = result.query == null ? "" : ` matching ${JSON.stringify(result.query)}`;
   return textOf([
-    `${titled(counted(result.items.length, noun), only ?? about)}${matching}`,
+    `${titled(counted(result.items.length, noun), about)}${matching}`,
     ...result.items.map((item) => {
       const { assignee, blocked, closedAt, milestone, plan, pr, review, title } = item;
       const waits = [planFact(plan), reviewFact(review), pr && "needs a PR"].filter(
@@ -490,7 +484,6 @@ export function listText(
       return `- ${name(item)} ${facts.join(", ")}: ${oneLine(title ?? "untitled")}`;
     }),
     ...(result.complete ? [] : [`Incomplete: could not read ${unread(result).join(", ")}`]),
-    ...(only !== null ? ["Only this project's items; --all lists every project's"] : []),
     ...result.warnings.map(({ code, message, subject }) =>
       problemLine("warning", subject ?? "", message, code),
     ),

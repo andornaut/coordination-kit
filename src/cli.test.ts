@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { main, pinnedCli } from "./cli.ts";
 import { parseOptions, Usage } from "./commands/args.ts";
-import { SPECS } from "./commands/spec.ts";
+import { NOT_BY_HAND, SPECS } from "./commands/spec.ts";
 import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
@@ -40,16 +40,21 @@ describe("dispatcher", () => {
     expect(help.code).toBe(EXIT_OK);
     expect(help.out).toContain("coordination-kit msg list --peek");
     expect(help.out).toContain("coordination-kit session join ADDRESS");
-    expect(help.out).toContain("coordination-kit help work list");
-    const topics = help.out.split("Topics:\n")[1]!.split("\n\n")[0]!;
-    const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
-    // The commands that a harness runs are listed apart from the topics.
+    expect(help.out).toContain("connects the agent sessions on this machine");
+    const [plain, ...topics] = help.out.split("Commands:\n")[1]!.split("\n\n")[0]!.split("\n");
+    const listed = [
+      ...plain!.trim().split(", "),
+      ...topics.flatMap((line) => {
+        const [topic, verbs] = line.trim().split(/ {2,}/);
+        return verbs!.split(", ").map((verb) => `${topic} ${verb}`);
+      }),
+    ];
+    // The commands that a harness runs are listed apart from the others.
     expect(help.out).toContain(
       "Run by harnesses and the shell, not by hand:\n" +
         "  session observe, wake next, harness extension, completion suggest",
     );
-    const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
-    expect([...listed, "harness"].sort()).toEqual([...new Set(expected)].sort());
+    expect([...listed, ...NOT_BY_HAND].sort()).toEqual(Object.keys(SPECS).sort());
   });
 
   it("preserves global help and version output with a trailing root", async () => {
@@ -100,8 +105,9 @@ describe("dispatcher", () => {
   it("prints one noun help for --help, -h, help NOUN and a bare noun", async () => {
     const work = await dispatch("work", "--help");
     expect(work).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(work.out).toContain("work list [TEXT]");
+    expect(work.out).toContain("work list [PROJECT...]");
     expect(work.out).toContain("work show WORK");
+    expect(work.out).toMatch(/\n\nRun coordination-kit work VERB --help for details\.\n$/u);
     expect(await dispatch("help", "work")).toEqual(work);
     expect(await dispatch("work", "-h")).toEqual(work);
     expect(await dispatch("work")).toEqual({
@@ -129,7 +135,8 @@ describe("dispatcher", () => {
       for (const name of Object.keys(options).filter((name) => name !== "id")) {
         expect(usage).toMatch(new RegExp(`--${name}(?![a-z-])`, "u"));
       }
-      expect(help.out).toContain("--workspace DIR     The workspace;");
+      expect(help.out).toContain("run coordination-kit help.\n");
+      expect(help.out.split("\n").filter((line) => line.length > 100)).toEqual([]);
       expect(await dispatch("help", ...words)).toEqual(help);
       expect(await dispatch(...words, "-h")).toEqual(help);
       // An unknown option is named by the text before `=`, never with its value.
@@ -142,6 +149,22 @@ describe("dispatcher", () => {
       });
     },
   );
+
+  it("leaves the commands that nobody types out of a topic's verbs, unless it has no others", async () => {
+    expect((await dispatch("help", "session")).out).not.toContain("session observe");
+    expect((await dispatch("session", "nope")).err).not.toContain("observe");
+    expect((await dispatch("help", "harness")).out).toContain("harness extension pi|pi-roam");
+    expect((await dispatch("help", "session", "observe")).code).toBe(EXIT_OK);
+  });
+
+  it("explains the placeholders of a usage line once, as the command takes them", async () => {
+    const start = (await dispatch("help", "session", "start")).out;
+    expect(start.match(/^ {2}(?:ADDRESS|FILE|HARNESS|WORK): /gmu)).toHaveLength(4);
+    expect(start).toContain("  HARNESS: claude, codex, pi, pi-roam, vibe; not vibe with --task");
+    expect((await dispatch("help", "wake", "next")).out).toContain(
+      "  HARNESS: claude, pi or pi-roam.\n",
+    );
+  });
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
@@ -164,7 +187,7 @@ describe("dispatcher", () => {
     ["work", "list", "--repository-root", "repo"],
     ["check", "--coordinator-root", "workspace"],
     ["status", "--workspace", "one", "--coordinator-root=two"],
-    ["work", "list", "--", "--workspace", "one"],
+    ["msg", "list", "--", "--workspace", "one"],
     ["join", "game-coordinator"],
     ["store", "history", "prune"],
   ])("refuses unknown, ambiguous or misplaced arguments for %s %s", async (...argv) => {
@@ -180,7 +203,6 @@ describe("dispatcher", () => {
     expect(help).toMatchObject({ code: EXIT_OK, err: "" });
     expect(help.out).toContain("usage: coordination-kit msg send");
     expect(help.out).toContain("--to ADDRESS");
-    expect(help.out).toContain("--workspace DIR");
     expect(help.out).not.toContain("session remove");
     for (const rest of [
       ["--help", "--help"],
@@ -215,6 +237,12 @@ describe("dispatcher", () => {
       err: expect.stringContaining("\nHint: run coordination-kit session remove --help\n"),
       out: "",
     });
+  });
+
+  it("names an argument too many after a command of help", async () => {
+    expect((await dispatch("help", "status", "foo")).err).toMatch(
+      /^coordination-kit: unexpected argument\n/u,
+    );
   });
 
   it.each([

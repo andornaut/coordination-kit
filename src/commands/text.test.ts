@@ -10,7 +10,7 @@ import { runCli, textAt } from "../testCli.ts";
 import { commit, IDS, KIT, liveFixture, workFile } from "../work/testLive.ts";
 import { initWorkspaceText } from "./setup/initText.ts";
 import { WORK_INSTRUCTIONS } from "./workInstructions.ts";
-import { closeText, listText, onlyProject } from "./workText.ts";
+import { closeText, listText } from "./workText.ts";
 
 const TECH_ADDRESS = `${GAME}/tech`;
 const ART_ADDRESS = `${GAME}/art`;
@@ -78,7 +78,7 @@ describe("text output", () => {
     );
     await coordinator("msg", "send", "--to", ART_ADDRESS, "--body", "Hi.");
     expect(await operator("question", "list")).toBe(
-      `1 question in game-coordinator\n- q-1 of ${ART_ADDRESS}, pending: Pick one?\\x1b[2K\n    Option 1: A\n`,
+      `1 pending question in game-coordinator\n- q-1 of ${ART_ADDRESS}, pending: Pick one?\\x1b[2K\n    Option 1: A\n`,
     );
     const status = await operator("status");
     expect(status).toContain("Pick one?\\x1b[2K\n");
@@ -201,7 +201,6 @@ describe("text output", () => {
           projects: [project("sample-game", null), project("sample-kit", "project-path-missing")],
           complete: false,
           items: [],
-          [onlyProject]: null,
           store: { reason: "journal-corrupt", status: "unavailable" },
           warnings: [],
         },
@@ -227,17 +226,16 @@ describe("text output", () => {
         PATH: process.env.PATH,
       })("work", ...argv);
     const item = `${KIT}:sk-0001`;
-    const hint = "Only this project's items; --all lists every project's\n";
-    expect(await work("list")).toBe(`1 work item in ${KIT}\n- ${item} approved: An item\n${hint}`);
-    const all = await work("list", "--all");
-    expect(all).toMatch(
+    expect(await work("list", KIT)).toBe(`1 work item in ${KIT}\n- ${item} approved: An item\n`);
+    expect(await work("list")).toMatch(
       /^2 work items in game-coordinator\n- sample-game:sg-0001 approved: Parent\n/u,
     );
-    expect(all).not.toContain("Only this project's");
     // A search says what it searched for, so no match does not read as no open work.
-    expect(await work("list", "Absent")).toBe(`No work items in ${KIT} matching "Absent"\n${hint}`);
-    expect(await work("list", "An item")).toBe(
-      `1 work item in ${KIT} matching "An item"\n- ${item} approved: An item\n${hint}`,
+    expect(await work("list", KIT, "--match", "Absent")).toBe(
+      `No work items in ${KIT} matching "Absent"\n`,
+    );
+    expect(await work("list", KIT, "--match", "An item")).toBe(
+      `1 work item in ${KIT} matching "An item"\n- ${item} approved: An item\n`,
     );
     expect(await work("take", "sk-0001", "--parent", "sample-game:sg-0001")).toMatch(
       new RegExp(`^${KIT} \\(claude\\) has ${item}\\nNext: git -C \\S+ worktree add `),

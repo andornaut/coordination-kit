@@ -13,8 +13,8 @@ files. See the [walkthrough](../guides/getting-started.md#do-a-piece-of-work) or
 
 `work new` writes a work file with this front matter:
 
-- `id`, the next free one unless given, `title` and `status: proposed`, or `status: approved` with `approved: REF` given by
-  `--approved REF`.
+- `id`, the next free one unless given, `title` and `status: proposed`, or `status: approved` with `approved: TEXT` given by
+  `--approved TEXT`.
 - `role`: the item's role, in a project with several roles.
 - `plan: required` with `--plan` or in a project that requires plans, with an empty Plan section after Scope; see
   [plans](#plans).

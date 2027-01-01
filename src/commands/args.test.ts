@@ -120,7 +120,7 @@ describe("the verb wrapper", () => {
 
   it.each([
     ["session", "remove"],
-    ["work", "list"],
+    ["work", "sync"],
   ])("gives one message for a second positional argument to %s %s", async (...command) => {
     const { root } = makeFixture();
     expect(await run({}, root, ...command, "a", "/DO_NOT_PRINT")).toEqual({

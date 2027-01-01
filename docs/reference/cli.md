@@ -14,7 +14,8 @@ See the [command reference](commands.md) for individual commands and their resul
    that repository's primary checkout. `init` alone refuses in a linked worktree, with `checkout-not-primary`. The copy
    that the root pins in `node_modules`, or the user's command with [`"kit": "path"`](configuration.md#the-kit-that-runs), runs the command, also when another copy was called. The exceptions are the
    `service` and `completion` commands and `instructions show setup`, which belong to no root, and the `init` of a newer copy, which upgrades the root.
-4. **Selectors** are positional and take several: `status [ADDRESS...]`, `check [PROJECT...]`. `PROJECT`
+4. **Selectors** are positional and take several: `status [ADDRESS...]`, `work list [PROJECT...]`. Without one, a
+   list covers the whole workspace. `PROJECT`
    alone means the project's default role where one role is needed and all its roles elsewhere. A
    record reference is `KIND:ID`, or a bare ID when the flag names the kind.
 5. **Refusals.** Text is `coordination-kit: WORKSPACE: REASON (CODE)`, or `coordination-kit: WORKSPACE: CODE` for a code without a
@@ -30,7 +31,8 @@ See the [command reference](commands.md) for individual commands and their resul
    3 a refusal, missing setup included.
 8. **Usage errors** are `unknown command "X"`, `unknown option --x` or
    `PROJECT is required`, then one `Hint: run coordination-kit COMMAND --help` line. They never print an
-   option's value or the full usage.
+   option's value or the full usage. Usage names a value with one placeholder, such as `WORK`, `HARNESS` or `DATE`, and
+   the help of the command says once what it takes.
 9. **Problems.** Stdout carries the answer to what was asked and stderr says why a command did not
    do it; nothing prints on both. `check` and `status` print the problems they find on stdout, and
    `check` exits 1 when there are any. A command that acts and fails prints its causes on stderr.

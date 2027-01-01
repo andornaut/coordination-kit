@@ -488,7 +488,6 @@ describe("work verbs on work-file items", () => {
       "--format=json",
       "work",
       "list",
-      "--all",
       "--state",
       "closed",
       "--since",
@@ -769,12 +768,12 @@ describe("the plan of an item", () => {
     );
     expect(await json("work", "show", "sk-0001")).toMatchObject({ plan: state });
     expect(await text("work", "show", "sk-0001")).toContain(line);
-    const { items } = await json("work", "list");
+    const { items } = await json("work", "list", KIT);
     expect(items.map((item: { id: string; plan: unknown }) => [item.id, item.plan])).toEqual([
       ["sk-0001", state],
       ["sk-0002", null],
     ]);
-    const listed = await text("work", "list");
+    const listed = await text("work", "list", KIT);
     expect(listed).toContain(`- ${ITEM} in-progress${waits ? `, ${fact}` : ""}, ${KIT} (claude)`);
     expect(listed).toContain(`- ${KIT}:sk-0002 proposed: `);
   });
@@ -827,7 +826,7 @@ describe("the plan of an item", () => {
     expect(await state()).toEqual(["missing", true]);
     commit(fixture.kit, "Write", plain("approved", { planText: PLAN }));
     expect(await state()).toEqual(["written", true]);
-    const { items } = await json("work", "list");
+    const { items } = await json("work", "list", KIT);
     expect(items.map(({ plan }: { plan: unknown }) => plan)).toEqual(["written", "missing"]);
     commit(fixture.kit, "Finish", plain("done", { planText: PLAN }));
     const kit = live(fixture, IDS.kit);
@@ -872,7 +871,7 @@ describe("work commands", () => {
       return { exit, ...io.output() };
     };
     const list = async (...argv: string[]) => {
-      const result = await run(undefined, "work", "list", "--all", ...argv);
+      const result = await run(undefined, "work", "list", ...argv);
       expect(result.exit, result.err).toBe(EXIT_OK);
       return JSON.parse(result.out);
     };
@@ -899,7 +898,7 @@ describe("work commands", () => {
       ["work", "graph"],
       ["work", "list", "--state", "done"],
       ["work", "list", "--since", "2026-11-01"],
-      ["work", "list", "Done item", "--state", "closed"],
+      ["work", "list", "--all"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await run(IDS.kit, ...argv)).exit, argv.join(" ")).toBe(EXIT_USAGE);
@@ -946,11 +945,19 @@ describe("work commands", () => {
     expect(open.items.find(({ id }: { id: string }) => id === "sg-0003")).toMatchObject({
       owner: ADDRESSES.art,
     });
-    expect((await list("sk-0003")).items).toMatchObject([{ milestone: "done", owner: KIT }]);
-    const found = await list("Owned item");
+    expect((await list("--match", "sk-0003")).items).toMatchObject([
+      { milestone: "done", owner: KIT },
+    ]);
+    const found = await list(GAME, "--match", "Owned item");
     expect(found).toMatchObject({ match: "title", query: "Owned item", status: "match" });
     expect(ids(found.items)).toEqual(["sg-0003"]);
-    expect((await list("nothing here")).status).toBe("no-match");
+    expect((await list("--match", "nothing here")).status).toBe("no-match");
+
+    // `--state` narrows a match, and a project may be named more than once.
+    expect(await list("--match", "sk-0003", "--state", "open")).toMatchObject({ items: [] });
+    expect(ids((await list(KIT, GAME, KIT)).items)).toHaveLength(5);
+    const nobody = await run(undefined, "work", "list", "nobody");
+    expect(nobody.err).toContain('"error":"project-unknown"');
 
     // Closed items: those `work close` closed carry its time, newest first; file-only ones last.
     const verified = await run(IDS.kit, "work", "close", "sk-0004");
@@ -967,8 +974,12 @@ describe("work commands", () => {
     const root = liveIo(fixture, fixture.root);
     expect(await main(root, ["--format=json", "work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
     expect(root.output().err).toBe(
-      '{"error":"work-file-missing","reason":"docs/work/sk-0001.md is not committed on branch ' +
-        'main of project game-coordinator; a work file counts once it is committed there"}\n',
+      '{"error":"work-file-missing","reason":"project game-coordinator has no item sk-0001; ' +
+        'for that of project sample-kit give sample-kit:sk-0001"}\n',
+    );
+    const sent = await run(undefined, "msg", "send", "--to", `${GAME}:sk-0001`, "--body", "Hi.");
+    expect(sent.err).toContain(
+      `"work-not-open","reason":"project ${GAME} has no item sk-0001; for that of project ${KIT} give`,
     );
     const outside = liveIo(fixture, fixture.base);
     expect(await main(outside, ["--format=json", "work", "show", "sk-0001"])).toBe(EXIT_REFUSED);

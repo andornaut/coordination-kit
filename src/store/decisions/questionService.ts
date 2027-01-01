@@ -191,7 +191,7 @@ function selection(context: StoreServiceContext, addresses: readonly string[]) {
 /** Questions in opening order, optionally owned by the addressed roles. */
 export async function storeQuestionList(
   context: StoreServiceContext,
-  filter: { readonly addresses: readonly string[]; readonly states?: readonly QuestionState[] },
+  filter: { readonly addresses: readonly string[]; readonly states: readonly QuestionState[] },
 ): Promise<{ readonly schema: 3; readonly questions: readonly QuestionView[] }> {
   const selected = selection(context, filter.addresses);
   return withStore(
@@ -199,7 +199,7 @@ export async function storeQuestionList(
     (store) => ({
       questions: listQuestions(store, {
         ...selected,
-        ...(filter.states === undefined ? {} : { states: filter.states }),
+        states: filter.states,
       }),
       schema: 3 as const,
     }),

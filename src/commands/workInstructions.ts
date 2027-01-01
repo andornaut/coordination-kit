@@ -21,6 +21,7 @@ export const WORK_INSTRUCTIONS = [
   "  restart. A small fix the user asks for needs none. Stricter rules of this project win.",
   "- An item goes through `work new`, `work take` and `work close`. Commit its work file",
   "  on the branch that `work new` prints; set `status: done` in it with the finished change.",
+  "  `work list PROJECT` lists the open items of a project.",
   "- When an item must reach the default branch through a pull request, add `--pr` to `work new`. Its",
   "  work file is then in the item's own worktree, on its branch: push nothing of the item",
   "  to the default branch. `work take` prints the commands that open the draft and mark it ready; run them",

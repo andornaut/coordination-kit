@@ -1,6 +1,6 @@
 // `project add PATH...`: add the project of each checkout to this root. It writes the files of the
 // new projects first and coordination-kit.json last, so a rerun finishes an interrupted add. The
-// operator or any session of the workspace may add. With `--move`, for the operator or a session of
+// operator or any session of the workspace may add. With `--move` or `--from`, for the operator or a session of
 // the coordinator, it brings over the projects that another workspace has; see move.ts.
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
@@ -186,7 +186,7 @@ function otherWorkspace(root: string, checkouts: readonly string[]): string | nu
 
 /**
  * Apply `project add PATH... --move`, which also adds the checkouts that no workspace has, or
- * `project add --move --from PATH`, which brings over every project of that workspace.
+ * `project add --from PATH`, which brings over every project of that workspace.
  */
 async function bringProjects(
   context: StoreServiceContext & { readonly cwd: string },
@@ -194,11 +194,11 @@ async function bringProjects(
   paths: readonly string[],
 ): Promise<ProjectAddOutput> {
   const { cwd, env, layout } = context;
-  if (move !== true) {
-    throw new Usage("--from needs --move");
+  if (from !== undefined && (move !== undefined || paths.length > 0)) {
+    throw new Usage("--from moves every project of a workspace: omit PATH and --move");
   }
-  if ((paths.length === 0) === (from === undefined)) {
-    throw new Usage("--move needs PATH... or --from PATH");
+  if (from === undefined && paths.length === 0) {
+    throw new Usage("--move needs PATH");
   }
   if (Object.keys(options).length > 0) {
     throw new Usage(

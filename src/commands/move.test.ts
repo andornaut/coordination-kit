@@ -279,7 +279,7 @@ describe("moving projects", () => {
     await expectMoved(old, hub, ids);
 
     // The old workspace has nothing open of the project, but its history and what it sent.
-    expect(await ok(at(old)("question", "list"))).toMatchObject({
+    expect(await ok(at(old)("question", "list", "--state", "cancelled"))).toMatchObject({
       questions: [{ reason: `moved to ${hub}`, state: "cancelled" }],
     });
     expect((await ok(claude(old, COORDINATOR)("msg", "list"))).messages).toMatchObject([
@@ -546,7 +546,7 @@ describe("project add --move", () => {
   it("brings over every project of a workspace, its root included", async () => {
     const { hub, old } = workspaces();
     await ok(at(old)("init"));
-    const text = await runCli(hub, ENV, ["project", "add", "--move", "--from", "../old"]);
+    const text = await runCli(hub, ENV, ["project", "add", "--from", "../old"]);
     expect(text.code, text.err).toBe(EXIT_OK);
     expect(text.out).toContain(`Moved ${GAME}, art-kit, game-coordinator from ${old} to ${hub}\n`);
     expect(text.out).toContain("/old/.coordination-kit/moved msg history\n");
@@ -582,8 +582,9 @@ describe("project add --move", () => {
     await ok(at(third)("init"));
     for (const argv of [
       ["--move"],
-      ["--from", old],
-      [game, "--move", "--from", old],
+      [game, "--from", old],
+      ["--move", "--from", old],
+      ["--from", old, "--short", "game"],
       [game, "--move", "--short", "game"],
       [],
     ]) {

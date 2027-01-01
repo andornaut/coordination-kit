@@ -46,7 +46,7 @@ import {
   isWorkRef,
   type ItemRef,
   type Project,
-  projectAt,
+  projectNamed,
   resolveItem,
   selectProject,
 } from "../work/projects.ts";
@@ -76,7 +76,6 @@ import {
   historyText,
   listText,
   newText,
-  onlyProject,
   reviewText,
   showText,
   starter,
@@ -109,7 +108,7 @@ export const WORK_CLOSE_OPTIONS = {
 } as const;
 export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
-  all: { type: "boolean" },
+  match: { type: "string" },
   since: { type: "string" },
   state: { type: "string" },
 } as const;
@@ -349,10 +348,10 @@ interface Listed extends InventoryItem {
   readonly closed: boolean;
 }
 
-/** The items of every project, or of `only`. */
+/** The items of every project, or of those that `names` gives. */
 function listed(
   context: WorkContext,
-  only: Project | undefined,
+  names: readonly string[],
 ): {
   readonly items: Listed[];
   readonly inventory: Pick<WorkInventory, "projects" | "store" | "warnings">;
@@ -360,15 +359,14 @@ function listed(
   /** The error that made the store unavailable, if one did. */
   readonly failure: unknown;
 } {
+  const ids = names.map((name) => projectNamed(context.projects, name).id);
+  const among = (project: string) => ids.length === 0 || ids.includes(project);
+  const of = ({ project }: { readonly project: string }) => among(project);
   const all = collectInventory(context.git, context.layout.root);
-  const of = ({ project }: { readonly project: string }) =>
-    only === undefined || project === only.id;
   const inventory = {
     projects: all.projects.filter(of),
     store: all.store,
-    warnings: all.warnings.filter(
-      ({ subject }) => only === undefined || subject?.startsWith(`${only.id}:`) === true,
-    ),
+    warnings: all.warnings.filter(({ subject = "" }) => among(subject.split(":")[0]!)),
   };
   const failure: unknown = all[inventoryStoreFailure];
   return {
@@ -444,57 +442,46 @@ function shown(
 }
 
 /**
- * `work list [--state open]`: the open items, or with TEXT every item whose ID or title matches it,
- * with its milestone. `work list --state closed [--since T]`: the items closed at or after T, or
- * ever, newest first. Each lists the project that holds the working directory, or every project
- * with `--all` or outside one.
+ * `work list [PROJECT...]`: the open items of every project, or of those named, each with its
+ * milestone. `--state closed [--since T]` lists the items closed at or after T, or ever, newest
+ * first. `--match TEXT` lists those whose ID or title matches it, in any state without `--state`.
  */
 export const workList = work(
   "work list",
   WORK_LIST_OPTIONS,
-  async (context, values, positionals) => {
-    const query = positionals[0] ?? null;
+  async (context, values, names) => {
+    const query = text(values, "match") ?? null;
     const since = text(values, "since");
     const state = text(values, "state");
     if (state !== undefined && state !== "open" && state !== "closed") {
       throw new Usage("--state must be open or closed");
     }
     const closed = state === "closed";
-    if (closed ? query !== null : since !== undefined) {
-      throw new Usage("--state closed takes no TEXT, and --since needs --state closed");
-    }
-    if (state === "open" && query !== null) {
-      throw new Usage("TEXT matches items in every state: omit --state");
+    if (since !== undefined && !closed) {
+      throw new Usage("--since needs --state closed");
     }
     const from = since === undefined ? null : isoInstant(since);
-    const only =
-      values.all === true ? undefined : projectAt(context.git, context.projects, context.cwd);
-    const { complete, failure, inventory, items } = listed(context, only);
-    const common = {
+    const { complete, failure, inventory, items } = listed(context, names);
+    const selected = closed
+      ? closedSince(items, from)
+      : items.filter((item) => !item.closed || (query !== null && state === undefined));
+    const found = query === null ? null : findNamedWork(query, selected, complete);
+    const listing = found?.matches ?? selected;
+    const show = shown(context, listing, await assigneesRunning(context, listing));
+    return {
       complete,
-      [onlyProject]: only !== undefined && context.projects.length > 1 ? only.id : null,
       projects: inventory.projects,
       schema: 2,
       store: inventory.store,
       warnings: inventory.warnings,
       ...(failure === undefined ? {} : { [inventoryStoreFailure]: failure }),
-    };
-    const selected = closed
-      ? closedSince(items, from)
-      : query === null
-        ? items.filter((item) => !item.closed)
-        : null;
-    const found = selected === null ? findNamedWork(query!, items, complete) : null;
-    const listing = selected ?? found!.matches;
-    const show = shown(context, listing, await assigneesRunning(context, listing));
-    return {
-      ...common,
       items: listing.map(show),
-      ...(closed ? { since: from } : { match: found?.match ?? null, query }),
+      ...(closed ? { since: from } : {}),
+      ...(closed && found === null ? {} : { match: found?.match ?? null, query }),
       status: found?.status ?? (complete ? "listed" : "unavailable"),
     };
   },
   listText,
-  ["[TEXT]"],
+  ["[PROJECT...]"],
   (result) => (result.complete ? undefined : incompleteFailure(result[inventoryStoreFailure])),
 );

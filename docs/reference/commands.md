@@ -1,11 +1,13 @@
 # Commands
 
-See [CLI principles](cli.md) for terms and conventions. Use `coordination-kit --help` for topics and examples,
-`coordination-kit help work` for a topic's verbs and `coordination-kit help work list` for one command.
+See [CLI principles](cli.md) for terms and conventions. Use `coordination-kit --help` for topics, examples and
+the global options, `coordination-kit help work` for the commands of a topic and `coordination-kit help work list` for the
+details of one command.
 You can also put `--help` or `-h` anywhere before `--`, as in `coordination-kit work list --help`.
 
 If a command or verb is missing or unknown, the usage error points to the relevant help.
-An unknown verb also lists the topic's verbs.
+An unknown verb also lists the topic's verbs. That list, and the help of a topic, leave out the commands that only harnesses
+or the shell run.
 
 ## Find a task
 
@@ -211,6 +213,8 @@ digits, a dash and four or more digits (`name-reserved`, and `config-invalid` in
 A work item is `PROJECT:WORK_ID`, or `WORK_ID` alone for the project holding the working directory, else the
 only project. Every work reference takes this form: the item of a `work` verb, `--work`
 and `--parent`. A work file's `role` and `work new --role` are the name of a role of the item's project.
+When the project has no work file for the ID and another project of the workspace does, the reason of `work-file-missing` or
+`work-not-open` names the one to give.
 
 ### Selection
 
@@ -560,7 +564,7 @@ Delivery Kit, and `warnings` has its warnings and that of Pi Roam, `[{code, mess
 ```text
 coordination-kit project add PATH... [--project ID] [--name NAME] [--short SHORT] [--role ROLE]...
 coordination-kit project add PATH... --move
-coordination-kit project add --move --from PATH
+coordination-kit project add --from PATH
 ```
 
 Adds the repository at each PATH, the top of a primary Git checkout, to the workspace. The options are those of
@@ -577,7 +581,7 @@ A project that the workspace has already stays as it is, and options that differ
 - `next` lists the commands to run. With the second project they include a plain `session start`, which moves the windows
   to the [new tmux sessions](configuration.md#launch).
 - `join` is the command that an agent you opened yourself runs to join.
-- `moved` is null without `--move`.
+- `moved` is null without `--move` or `--from`.
 
 Refusals (exit 3):
 
@@ -590,8 +594,8 @@ Refusals (exit 3):
 
 #### Projects of another workspace
 
-`--move` brings the projects at each PATH over from their workspace, and with `--from PATH`, instead of the
-PATHs, every project of the workspace there. Only the operator or a session of the
+`--move` brings the projects at each PATH over from their workspace, and `--from PATH`, without `--move` or another
+PATH, every project of the workspace there. Only the operator or a session of the
 [coordinator](configuration.md#coordinator) of the receiving workspace may do this (`caller-unauthorized`). Stop the sessions of the projects first.
 A moved project keeps its ID, names and roles, so `--project`, `--name`, `--short` and `--role` are usage errors. A PATH that is
 in no workspace is added as without `--move`, and PATHs of several other workspaces are a usage error.
@@ -923,7 +927,7 @@ The kit checks this only when it is needed.
 
 ```text
 coordination-kit session join [ADDRESS]
-coordination-kit session join ADDRESS --harness claude|codex|pi|pi-roam|vibe --conversation ID
+coordination-kit session join ADDRESS --harness HARNESS --conversation ID
 ```
 
 Adds the calling session to an address, or resumes its membership without one, then records
@@ -970,7 +974,8 @@ the rules, for a session that `session start` joined or whose context was compac
 ### session remove
 
 ```text
-coordination-kit session remove [ADDRESS] [--harness HARNESS]
+coordination-kit session remove
+coordination-kit session remove ADDRESS [--harness HARNESS]
 ```
 
 Removes the calling session, or that of `ADDRESS`, from its address and removes its wake file, connection file and wake lock. The store
@@ -1122,7 +1127,7 @@ warning `session-archived`.
 coordination-kit session start [ADDRESS...] [--trust PATH]...
 coordination-kit session start [ADDRESS...] --harness HARNESS [--lead] [--model MODEL] [--effort LEVEL] [--trust PATH]...
 coordination-kit session start ADDRESS --harness HARNESS (--task TEXT | --task-file FILE) [--model MODEL] [--effort LEVEL] [--trust PATH]...
-coordination-kit session start ADDRESS --harness HARNESS --work [PROJECT:]WORK_ID [--reassign] [--model MODEL] [--effort LEVEL] [--trust PATH]...
+coordination-kit session start ADDRESS --harness HARNESS --work WORK [--reassign] [--model MODEL] [--effort LEVEL] [--trust PATH]...
 ```
 
 Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none and fails
@@ -1523,10 +1528,10 @@ no lock. A workspace that it cannot read has no suggestions, without an error.
 ### harness extension
 
 ```text
-coordination-kit harness extension HARNESS
+coordination-kit harness extension pi|pi-roam
 ```
 
-`HARNESS` is `pi` or `pi-roam`. Prints the absolute path of the file Pi loads as an extension (`pi`) or of the
+Prints the absolute path of the file Pi loads as an extension (`pi`) or of the
 packaged Pi Roam plugin folder (`pi-roam`). [Set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam) installs that
 plugin from its git source. A package without it is `extension-unavailable`.
 
@@ -1535,7 +1540,8 @@ plugin from its git source. A package without it is `extension-unavailable`.
 ### msg send
 
 ```text
-coordination-kit msg send --to ADDRESS|PROJECT:WORK_ID [--harness HARNESS] [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
+coordination-kit msg send --to ADDRESS [--harness HARNESS] [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
+coordination-kit msg send --to PROJECT:WORK_ID [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
 ```
 
 Stores a message for a role, an item or one session, then attempts its wake.
@@ -1650,7 +1656,7 @@ message, or the role where no session is recorded. A [one-off session](#one-off-
 that sent or closed it, and `detail.fromSession` one of another workspace. With addresses, it prints
 only events touching the roles they name. The address of a project the configuration does not declare
 selects the declared `--from` sender it names. `--since` takes a date or a timestamp with a
-timezone, as [work list](#work-list) does. `--limit`, 1 to 999999 and 1000 by default, keeps the
+timezone, as [work list](#work-list) does. `--limit`, 1 to 999999 and 50 by default, keeps the
 newest `N` events. The JSON is `{schema, events, omitted}`, where `omitted` counts the older events
 the limit left out; the text's first line names that count.
 
@@ -1659,7 +1665,7 @@ the limit left out; the text's first line names that count.
 ### question open
 
 ```text
-coordination-kit question open [ID] (--text TEXT | --text-file FILE) [--work [PROJECT:]WORK_ID] [--option LABEL]...
+coordination-kit question open [ID] (--text TEXT | --text-file FILE) [--work WORK] [--option LABEL]...
 ```
 
 Records the session role's prompt before the prompt is shown. Choices are optional; when given
@@ -1675,7 +1681,7 @@ A pending question holds back no work item. When an item must wait for the answe
 ### question answer
 
 ```text
-coordination-kit question answer ID [--work [PROJECT:]WORK_ID] (--text TEXT | --text-file FILE)
+coordination-kit question answer ID [--work WORK] (--text TEXT | --text-file FILE)
 ```
 
 Records the user's exact answer, one line, and closes the question. [`--text-file`](#text-from-a-file) keeps quotes and other
@@ -1709,8 +1715,8 @@ Cancels a pending question and attempts to wake each session of its role that ha
 coordination-kit question list [ADDRESS...] [--state pending|answered|cancelled]
 ```
 
-Lists questions in opening order, optionally only those of the projects and roles named, each answered
-one with its answer. The JSON is `{schema: 3, questions: [{id, address, session, state, ...}]}`, with `address`
+Lists the pending questions, or those in the `--state` given, in opening order, each answered one with its answer. With
+addresses, it lists only those of the projects and roles named. The JSON is `{schema: 3, questions: [{id, address, session, state, ...}]}`, with `address`
 and `session` as in [status](#status).
 
 ## Instructions
@@ -1728,11 +1734,11 @@ Prints each name with one line. The JSON is `{schema, instructions: [{name, summ
 ### instructions show
 
 ```text
-coordination-kit instructions show NAME
+coordination-kit instructions show use|setup|work|status|review
 ```
 
 Prints one text. It reads nothing. The
-JSON is `{schema, instructions}`, with the same text. Another `NAME` is a usage error. `setup` names the release
+JSON is `{schema, instructions}`, with the same text. Another name is a usage error. `setup` names the release
 of the copy that was called, so read it with the release to install:
 
 ```sh
@@ -1783,13 +1789,11 @@ fetches before it records its change instead of after it.
 ### work list
 
 ```text
-coordination-kit work list [TEXT] [--all]
-coordination-kit work list [--state open|closed] [--all]
-coordination-kit work list --state closed [--since DATE] [--all]
+coordination-kit work list [PROJECT...] [--match TEXT] [--state open|closed]
+coordination-kit work list [PROJECT...] [--match TEXT] --state closed [--since DATE]
 ```
 
-Lists the open work of the project holding the working directory, or of every configured project with `--all`
-or outside a project's checkout. `projects`, `items` and `complete` cover only the listed projects, in both
+Lists the open work of every project, or of the projects named. An unknown one is `project-unknown`. `projects`, `items` and `complete` cover only the listed projects, in both
 formats. In the JSON each item has its `project`, `id`, `title`, `owner`, [`milestone`](#milestones), `blocked`, `closedAt` and:
 
 - `assignee`: `{session, running}` or null, where `running` is null when it cannot be told.
@@ -1809,10 +1813,10 @@ its [store work record](store.md), whose milestone is not `done`, `cancelled` or
 [summaries](#summaries) on the default branch cover it. Of a project that is not configured, as after
 [project remove](#project-remove), only the started, unfinished records are listed. The JSON is
 `{schema, status, match: null, query: null, items, projects, store, complete, warnings}`, where the warning `work-file-invalid` names an item
-whose own branch Git cannot read, or whose work file there is not valid. The list shows such an item only when the default branch has it too. The next two forms have `warnings` too.
+whose own branch Git cannot read, or whose work file there is not valid. The list shows such an item only when the default branch has it too. The next two selections have `warnings` too.
 
-With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then
-a normalized title, then all query tokens. The JSON is `{schema, status, match, query, items, projects,
+`--match TEXT` lists the items whose ID or title matches it, open or closed unless `--state` says which: an exact ID first,
+then a normalized title, then all query tokens. The JSON is `{schema, status, match, query, items, projects,
 store, complete}`, where `status` is `listed`, `match`, `ambiguous`, `no-match` or `unavailable`.
 
 `--state closed` lists the closed items, newest first. `closedAt` is the time the store recorded
@@ -1820,14 +1824,13 @@ the close; an item closed only in its work file has none and lists last. With `-
 items the store closed at or after that time list. `--since` takes a date, read as midnight UTC,
 or a timestamp with a timezone, such as `2026-12-17` or `2026-12-17T09:00-05:00`; a time without a
 timezone is a usage error. The JSON is `{schema, status, since, items, projects, store,
-complete}`, with `since` normalized to UTC (null without `--since`). `--state` is `open` (the
-default) or `closed`; `TEXT` takes no `--state`, and `--since` needs
-`--state closed`.
+complete}`, with `since` normalized to UTC (null without `--since`), and with `--match` also `match` and `query`.
+`--since` needs `--state closed`.
 
 The text is a count, then one line per item with its project,
 ID, milestone, `blocked`, whether it needs a plan or the plan waits for approval, whether it needs a review (also when `outdated`) or the review requires changes, `needs a PR`, assignee (marked `stopped` when it does not run), the person who started an open item when that is
 [someone else](#work-show), and title, and a closing
-line when a project or the store could not be read or when other projects are left out.
+line when a project or the store could not be read.
 
 `projects` lists each project as `{project, name, path, checkout, roles, status, reason, main}`,
 where `main` is the default branch's commit. Several projects may share a checkout. The command reads the
@@ -1897,7 +1900,7 @@ work file nor a store record is `work-file-missing`.
 ### work new
 
 ```text
-coordination-kit work new [WORK] --title TEXT (--scope TEXT | --scope-file FILE) [--role ROLE] [--approved REF] [--plan] [--review] [--pr]
+coordination-kit work new [WORK] --title TEXT (--scope TEXT | --scope-file FILE) [--role ROLE] [--approved TEXT] [--plan] [--review] [--pr]
 ```
 
 Writes [`docs/work/<id>.md`](work-files.md#new-items) under the project's path. Commit the file on the
@@ -1914,7 +1917,7 @@ branch in the output before running `work take`. The kit writes no other project
 is `#` or `##` alone or starts with one of them and a space, also in a code block, because the kit takes such a line for a new section (`scope-invalid`).
 [Text limits](#text-limits) has the lengths.
 
-The file starts with `status: proposed`. `--approved REF` sets `status: approved` and `approved: REF`,
+The file starts with `status: proposed`. `--approved TEXT` sets `status: approved` and `approved: TEXT`,
 for example `--approved "user, 2026-12-18"`. `--role` names a role of the project and defaults to its
 default role. An unknown role gives `project-owner-unconfigured`.
 
@@ -1950,7 +1953,7 @@ date, not by message ID.
 ### work take
 
 ```text
-coordination-kit work take WORK [--parent [PROJECT:]WORK_ID] [--harness HARNESS] [--reassign]
+coordination-kit work take WORK [--parent WORK] [--harness HARNESS] [--reassign]
 ```
 
 Assigns an open item, one whose work file is `proposed` or `approved` (`work-not-open`), to the

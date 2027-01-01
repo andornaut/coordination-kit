@@ -342,6 +342,10 @@ describe("message lifecycle", () => {
     const newest = messageHistory(store, { limit: 3 });
     expect(newest.omitted).toBe(1);
     expect(newest.events.map(({ detail }) => detail.id)).toEqual(ids.slice(1));
+    for (let n = 100; n < 150; n += 1) {
+      send(store, `00000000-0000-4000-8000-000000000${n}`);
+    }
+    expect(messageHistory(store)).toMatchObject({ events: { length: 50 }, omitted: 4 });
     store.close();
   });
 });

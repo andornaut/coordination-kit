@@ -62,15 +62,14 @@ export const QUESTION_CANCEL_OPTIONS = {
 
 export const QUESTION_LIST_OPTIONS = { state: { type: "string" } } as const;
 
-function state<T extends string>(values: Values, states: readonly T[]): T[] | undefined {
-  const value = text(values, "state");
-  if (value === undefined) {
-    return undefined;
+/** The state that `question list` lists. */
+function listedState(values: Values): QuestionState {
+  const value = text(values, "state") ?? "pending";
+  const state = QUESTION_STATES.find((name) => name === value);
+  if (state === undefined) {
+    throw new Usage(`--state must be one of ${QUESTION_STATES.join(", ")}`);
   }
-  if (!(states as readonly string[]).includes(value)) {
-    throw new Usage(`--state must be one of ${states.join(", ")}`);
-  }
-  return [value as T];
+  return state;
 }
 
 /**
@@ -185,10 +184,9 @@ export const questionList: Handler = storeVerb(
   "question list",
   QUESTION_LIST_OPTIONS,
   (context, values, addresses) => {
-    const states = state<QuestionState>(values, QUESTION_STATES);
     return storeQuestionList(context, {
       addresses: addresses.map(wellFormedAddress),
-      ...(states === undefined ? {} : { states }),
+      states: [listedState(values)],
     });
   },
   listText,
