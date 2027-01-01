@@ -197,6 +197,8 @@ This example assumes you can push to `main` on `origin`. If your project require
      --scope "Reject a blank service name and cover it with a test." --approved "user, $(date +%F)"
    ```
 
+   `--scope` takes one line. To write paragraphs or a list, put the scope in a file and use `--scope-file FILE` instead.
+
    ```sh
    git add docs/work/my-0001.md && git commit -m "Add my-0001"
    ```
@@ -307,6 +309,13 @@ The receiving session reads it with `msg list` and closes it with `msg close ID`
 coordination-kit project add ../other-project
 coordination-kit session start other-project --harness claude
 ```
+
+An agent in any session of the workspace can also run `project add`. Commit the files that it lists, each in its
+own repository.
+
+Once the workspace has a second project, its tmux sessions are named after
+[the workspace](../reference/configuration.md#the-name-of-the-workspace), such as `claude-my-project` instead of `claude`.
+To move windows that are already open, run `session start` without an address, as `project add` prints.
 
 The workspace stays where it is, and commands also work from inside the other project. Its work files stay in its
 own repository. When it is in another workspace already, `project add ../other-project --move`

@@ -93,24 +93,25 @@ module, so `@typescript-eslint/no-import-type-side-effects` requires it as `impo
 | ----- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | 1     | `core/`            | Identifiers, the persisted JSON form, validation, durable files, locks, the layout, Git reads, the clock, the command contract |
 | 2     | `service/`         | The [wake service](../reference/service.md), which imports only `core/` and its protocol in `extensions/pi-roam/service.ts`    |
-| 2     | `registry/`        | Registry schema, locked updates, resolution and lineage                                                                        |
-| 3     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file checks behind `check`                                |
-| 4     | `adapters/`        | Claude, Codex and forge transports, harness session lineage and endpoint selection                                             |
-| 5     | `launch/`          | tmux panes and processes, launching and stopping, trust, startup instructions, groups, the delivery runner, `launch/index.ts`  |
-| 6     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
-| 7     | `status/`, `work/` | `status`, projects and work references, the work verbs and Git work sync                                                       |
-| 8     | `commands/`        | Each command's options, parsing and output                                                                                     |
-| 9     | `src/*.ts`         | `bin.ts` and `cli.ts`, and `connect.ts`, the connector of a Claude session                                                     |
+| 3     | `registry/`        | Registry schema, locked updates, resolution and lineage                                                                        |
+| 4     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file checks behind `check`                                |
+| 5     | `adapters/`        | Claude, Codex and forge transports, harness session lineage and endpoint selection                                             |
+| 6     | `launch/`          | tmux panes and processes, launching and stopping, trust, startup instructions, groups, the delivery runner, `launch/index.ts`  |
+| 7     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
+| 8     | `status/`, `work/` | `status`, projects and work references, the work verbs and Git work sync                                                       |
+| 9     | `commands/`        | Each command's options, parsing and output                                                                                     |
+| 10    | `src/*.ts`         | `bin.ts` and `cli.ts`, and `connect.ts`, the connector of a Claude session                                                     |
 
 Only `commands/` can import `launch/`, and only through `launch/index.ts`. The launch layer cannot import
 `workfiles/` or any higher layer, even for types. It uses the `Coordination` interface in
 `launch/coordination.ts` for joins, messages, wakes and work. The implementation is in `commands/launch/`.
 
 Only `commands/` reads the host name. The process environment is read in `src/*.ts`, `commands/`, `launch/`,
-`core/configuration/userConfig.ts`, `core/configuration/findWorkspace.ts` and, for the socket of the wake service,
-`store/messages/wake.ts`. The wall clock is read in `commands/` and `launch/`, by default in `work/ci.ts`, and in
-`service/server.ts` for its start time. The remaining layers take these inputs as explicit leading parameters or context
-fields.
+`core/cli/command.ts`, `core/configuration/findWorkspace.ts` and, for the socket of the wake service,
+`store/messages/wake.ts`. `core/configuration/userConfig.ts` gets the path of the user configuration from
+`extensions/pi-roam/root.ts`, which reads the environment too. The wall clock is read in `commands/` and `launch/`, by
+default in `work/ci.ts`, in `service/server.ts` for its start time and in `core/runWithin.ts` for the grace period of a
+process that it ends. The remaining layers take these inputs as explicit leading parameters or context fields.
 
 Within `store/`, `types.ts`, `eventCodec.ts` and the projections in `projections/` sit below
 `db.ts`, so every record module can take a `Store`. The store opens through `context.ts`. Its

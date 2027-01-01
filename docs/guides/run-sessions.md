@@ -42,7 +42,8 @@ Vibe can't run either kind of one-off session.
 Other harnesses use one tmux window per agent. For example, Claude windows share the `claude` tmux session
 across single-project workspaces. A multi-project workspace uses `claude-` followed by
 [the workspace name](../reference/configuration.md#the-name-of-the-workspace).
-The kit changes only its own workspace's windows.
+The kit changes only its own workspace's windows. With tmux's default keys, `Ctrl-b n` goes to the next window
+and `Ctrl-b d` leaves tmux while the agents keep running.
 
 ## Steps that need you
 

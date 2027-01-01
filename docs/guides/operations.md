@@ -99,6 +99,7 @@ A project belongs to [one workspace](../reference/configuration.md#one-workspace
 
 1. Stop its sessions: `coordination-kit session stop PROJECT --workspace OLD_ROOT`.
 2. Run `coordination-kit project add PATH --move`. `--move --from OLD_ROOT` brings every project of that workspace instead.
+   Use a plain shell or a session of this workspace's [coordinator](../reference/configuration.md#coordinator).
 3. Commit the configuration of both workspaces.
 4. Run `coordination-kit session start PROJECT`.
 
@@ -182,6 +183,10 @@ Pi and Vibe need the same `session start` and `/cd` when only the checkout of a 
 4. Run `session restart --all`, or `session start` after a stop. Wakes use the new release
    at once, but a session keeps the rules it was told, and Pi the extension that it loaded. For Pi Roam, [move the plugin to the new release tag](run-sessions.md#set-up-pi-roam) when the kit was updated.
 5. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.
+
+The [wake service](../reference/service.md#division-of-work) runs the copy of the kit that printed its unit. Upgrading a
+workspace's pinned copy doesn't require a service restart. After upgrading the copy that the service runs,
+[update and restart the service](getting-started.md#run-the-wake-service).
 
 ## Back up, verify and restore the store
 
@@ -291,6 +296,8 @@ with a few [topic summaries](../reference/work-files.md#summaries). Run `summary
    closed first, and to follow what it prints. It writes or updates `docs/summaries/`. When a
    [size limit](../reference/configuration.md#projects-and-roles) is close, the command warns and the
    agent asks you whether to raise it.
+   One run takes at most 80 KB of work files, or one larger file. If it leaves some of your selection out,
+   it prints the command for the next run, to use after `summary close`. One commit can hold all runs.
 2. The agent runs `coordination-kit summary close`, which writes the index of the summaries and checks them, then
    deletes the work files they cover and the links to those files. It refuses while a work file is
    cited by no summary, until the agent confirms that nothing in it was lost. If the agent stops
