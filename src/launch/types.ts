@@ -366,6 +366,11 @@ export interface SystemPorts {
   panes?: (all: ProcessInfo[]) => Pane[];
   tmux?: Tmux;
   sleep?: Sleep;
+  /**
+   * How many seconds to wait for a lock: that of a scheduled stop, that of the commands that change
+   * sessions, before an update, and that of the update of a harness.
+   */
+  lockWaits?: { end?: number; lifecycle?: number; update?: number };
   now?: () => number;
   /** Tell the user LINE while the command waits. */
   notice?: (line: string) => void;

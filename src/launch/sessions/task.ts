@@ -254,12 +254,13 @@ export async function endOnce<T>(
   stateDir: string,
   name: string,
   end: () => Promise<T>,
+  // It outlasts isEnding, which holds the lock for a moment.
+  timeoutSeconds = 1,
 ): Promise<T | null> {
   mkdirSync(taskDirectory(stateDir), { mode: 0o700, recursive: true });
   let lock: LockHandle;
   try {
-    // The wait outlasts isEnding, which holds the lock for a moment.
-    lock = await holdLockAsync(endFile(stateDir, name), { timeoutSeconds: 1 });
+    lock = await holdLockAsync(endFile(stateDir, name), { timeoutSeconds });
   } catch (error) {
     if (error instanceof LockBusy) {
       return null;

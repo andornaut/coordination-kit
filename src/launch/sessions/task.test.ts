@@ -541,7 +541,8 @@ test("a scheduled stop ends its wait when a busy session has its item again", as
 });
 
 test("a second scheduled stop leaves the session to the one that waits", async (t) => {
-  const { frontend, root, run } = await scheduledWorld(t);
+  const { frontend, ports, root, run } = await scheduledWorld(t);
+  ports.lockWaits = { end: 0.1 };
   const second = await endOnce(join(root, ".coordination-kit/launch"), "ada-0012", () =>
     run(stop, "ada/ada-0012"),
   );

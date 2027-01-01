@@ -213,6 +213,42 @@ describe("work inventory problems", () => {
     expect(review({ questions: [], records: new Map(), state, unread: [] })).toBeNull();
   });
 
+  it("lists the other items when Git fails for the branch of one that passed review", async () => {
+    const reviewed = (id: string) => workFile(id, "Item", "approved", { review: "required" });
+    const fixture = liveFixture({
+      kit: { "sk-0001": reviewed("sk-0001"), "sk-0002": reviewed("sk-0002") },
+    });
+    const kit = live(fixture, IDS.kit);
+    await workTake(kit, itemOf(kit, KIT, "sk-0001"));
+    const head = commit(fixture.kit, "Change", { "change.txt": "new\n" });
+    const snapshot = readStoreWork(loadLayout(fixture.root));
+    const [taken] = snapshot.records.values();
+    const at = TEST_CLOCK().toISOString();
+    const review = { at, base: head, findings: [], harness: "claude", head, paths: ["change.txt"] };
+    const records = new Map(
+      ["sk-0001", "sk-0002"].map((id) => [
+        `${KIT}\n${id}`,
+        { ...taken!, id, review: { ...review, verdict: "pass" as const } },
+      ]),
+    );
+    const real = systemGit({ PATH: process.env.PATH });
+    // As when the machine can start no more processes for a moment.
+    const failing: GitRunner = (cwd, args) => {
+      if (args.at(-1) === "refs/heads/sk-0001") {
+        throw new GitError("git-unavailable: spawnSync git EAGAIN");
+      }
+      return real(cwd, args);
+    };
+    const { items, projects } = collectInventory(failing, fixture.root, {
+      storeWork: { ...snapshot, records },
+    });
+    expect(items.map((item) => [item.id, item.review])).toEqual([
+      ["sk-0001", "outdated"],
+      ["sk-0002", "passed"],
+    ]);
+    expect(projects.every(({ status }) => status === "available")).toBe(true);
+  });
+
   it("marks malformed committed work files unavailable instead of proposing defaults", () => {
     const valid = workFile("sk-0001", "Valid", "approved");
     for (const [body, reason] of [

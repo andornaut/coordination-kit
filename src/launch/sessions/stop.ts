@@ -673,7 +673,12 @@ export async function runStop(ports: Ports, request: StopRequest): Promise<Repor
     state: "scheduled",
   };
   return (
-    (await endOnce(context.stateDir, name!, () => endSelected(context, request, mark))) ??
+    (await endOnce(
+      context.stateDir,
+      name!,
+      () => endSelected(context, request, mark),
+      ports.lockWaits?.end,
+    )) ??
     lifecycleReport({
       problems: [],
       runner: null,

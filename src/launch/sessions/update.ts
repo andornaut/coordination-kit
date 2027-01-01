@@ -58,9 +58,13 @@ export async function updateHarness(
 
 /**
  * The user's lock for the update of HARNESS: two installers at once can break it. WAITS is called
- * when another update has it.
+ * when another update has it, which then has TIMEOUT-SECONDS to end.
  */
-async function holdUpdate(harness: Harness, waits: () => void): Promise<LockHandle> {
+async function holdUpdate(
+  harness: Harness,
+  waits: () => void,
+  timeoutSeconds = TIMEOUT_MS / 1000,
+): Promise<LockHandle> {
   const directory = userStateDirectory();
   mkdirSync(directory, { mode: 0o700, recursive: true });
   const path = join(directory, `update-${harness}.lock`);
@@ -72,7 +76,7 @@ async function holdUpdate(harness: Harness, waits: () => void): Promise<LockHand
     }
   }
   waits();
-  return holdLockAsync(path, { timeoutSeconds: TIMEOUT_MS / 1000 });
+  return holdLockAsync(path, { timeoutSeconds });
 }
 
 /**
@@ -89,12 +93,18 @@ export async function updateHarnesses(
   if (known.length === 0) {
     return [];
   }
-  await withWorkspaceLifecycle(workspaceLayout(sessionList), async () => undefined);
+  await withWorkspaceLifecycle(
+    workspaceLayout(sessionList),
+    async () => undefined,
+    ports.lockWaits?.lifecycle,
+  );
   const update = async (harness: Harness): Promise<Problem[]> => {
     let lock: LockHandle | undefined;
     try {
-      lock = await holdUpdate(harness, () =>
-        ports.notice?.(`waiting for another command that updates ${harness}`),
+      lock = await holdUpdate(
+        harness,
+        () => ports.notice?.(`waiting for another command that updates ${harness}`),
+        ports.lockWaits?.update,
       );
       // The update restarts the app server, which would end the turns in it.
       if (harness === "codex" && (await (ports.codexBusy ?? codexBusy)(codexSocket(sessionList)))) {

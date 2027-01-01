@@ -1,14 +1,14 @@
 // Scratch coordinator, kit and game checkouts with a registry for the tests of the work verbs and
 // of what reads work items. Synthetic IDs only.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import type { Io } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
-import { scratchDirectory, TEST_CLOCK } from "../core/testFixtures.ts";
+import { fileDirectory, scratchDirectory, TEST_CLOCK } from "../core/testFixtures.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
 import { StoreError } from "../store/types.ts";
 import type { WorkContext } from "./context.ts";
@@ -135,26 +135,30 @@ export function configureKit(root: string, settings: object): void {
   writeFileSync(file, JSON.stringify(config));
 }
 
-/**
- * game-coordinator, one kit and one game. The kit is owned by `sample-kit`; the game by its art
- * and tech roles. Each checkout starts with the given work files on `main`. `change` edits the
- * sessions before the registry is written.
- */
-export function liveFixture(
-  files: {
-    readonly kit?: Record<string, string>;
-    readonly game?: Record<string, string>;
-    readonly coordinator?: Record<string, string>;
-  } = {},
-  change?: (sessions: SessionInput[]) => void,
-): LiveFixture {
-  const base = scratchDirectory("work-live-");
+interface FixtureFiles {
+  readonly kit?: Record<string, string>;
+  readonly game?: Record<string, string>;
+  readonly coordinator?: Record<string, string>;
+}
+
+/** The folders of the repositories made for each set of files, which the fixtures of a test file copy. */
+const templates = new Map<string, string>();
+
+/** The folder of repositories without remotes, worktrees or absolute paths, so that a copy stands alone. */
+function template(files: FixtureFiles): string {
+  const key = JSON.stringify(files);
+  const made = templates.get(key);
+  if (made !== undefined) {
+    return made;
+  }
+  const base = fileDirectory("work-live-template-");
   const root = join(base, "game-coordinator");
   const kit = join(base, KIT);
   const game = join(base, GAME);
   for (const repo of [root, kit, game]) {
-    mkdirSync(repo, { recursive: true });
-    git(repo, "init", "-q", "-b", "main");
+    mkdirSync(repo);
+    // Without the sample hooks, which are most of the files to copy.
+    git(repo, "init", "-q", "--template=", "-b", "main");
   }
   commit(root, "Start the coordinator", {
     ".gitignore": "/.coordination-kit/\n",
@@ -176,6 +180,22 @@ export function liveFixture(
   });
   commit(kit, "Start the kit", { "README.md": "Kit\n", ...prefixed(files.kit) });
   commit(game, "Start the game", { "README.md": "Game\n", ...prefixed(files.game) });
+  templates.set(key, base);
+  return base;
+}
+
+/**
+ * game-coordinator, one kit and one game. The kit is owned by `sample-kit`; the game by its art
+ * and tech roles. Each checkout starts with the given work files on `main`. `change` edits the
+ * sessions before the registry is written.
+ */
+export function liveFixture(
+  files: FixtureFiles = {},
+  change?: (sessions: SessionInput[]) => void,
+): LiveFixture {
+  const base = scratchDirectory("work-live-");
+  cpSync(template(files), base, { recursive: true });
+  const root = join(base, "game-coordinator");
   const sessions: SessionInput[] = [
     { address: ADDRESSES.art, conversation: IDS.art },
     { address: ADDRESSES.coordinator, conversation: IDS.coordinator },
@@ -184,7 +204,7 @@ export function liveFixture(
   ];
   change?.(sessions);
   registerSessions(loadLayout(root), sessions);
-  return { base, game, kit, root };
+  return { base, game: join(base, GAME), kit: join(base, KIT), root };
 }
 
 function prefixed(files: Record<string, string> | undefined): Record<string, string> {

@@ -5,12 +5,10 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { expect, it, onTestFinished, vi } from "vitest";
 
@@ -19,7 +17,9 @@ import { scratchDirectory } from "./core/testFixtures.ts";
 import { grokLaunch } from "./launch/grok/companion.ts";
 import { testService } from "./service/testService.ts";
 
-const COMPANION = fileURLToPath(new URL("grok.ts", import.meta.url));
+const COMPANION = new URL("grok.ts", import.meta.url).href;
+/** The times of the companion, shorter than its own but for `attach` and `orphan`, which a loaded machine needs. */
+const TIMES = { attach: 10_000, look: 200, orphan: 30_000, poll: 50, settle: 1_000 };
 const PROCESS = new URL("adapters/shared/process.ts", import.meta.url).href;
 const OWN = "00000000-0000-4000-8000-0000000000e1";
 const OTHER = "00000000-0000-4000-8000-0000000000e2";
@@ -70,21 +70,8 @@ console.log(child.pid + " " + socket);
 process.exit();
 `;
 
-// Moves the clock of the companion forward by the milliseconds in the file "later", when there is one.
-const CLOCK = `
-import { readFileSync } from "node:fs";
-if (process.argv[2] === "wake") {
-  const { now } = Date;
-  Date.now = () => {
-    let later = 0;
-    try { later = Number(readFileSync(process.env.HOME + "/later", "utf8")); } catch {}
-    return now() + later;
-  };
-}
-`;
-
 /** A window with one conversation, opened as a launch of the kit does, and its companion. */
-async function opened({ sleep }: { sleep?: string } = {}) {
+async function opened(times: Partial<typeof TIMES> = {}) {
   const base = realpathSync(scratchDirectory("ck-grok-"));
   const bin = join(base, "bin");
   const sockets = join(base, "sockets dir");
@@ -99,28 +86,28 @@ async function opened({ sleep }: { sleep?: string } = {}) {
   program("grok-1", GROK);
   symlinkSync(join(bin, "grok-1"), join(bin, "grok"));
   program("tmux", TMUX);
-  if (sleep !== undefined) {
-    program("sleep", sleep);
-  }
   const mode = (name: string) => writeFileSync(join(base, "mode"), name);
   mode("attach");
-  const clock = join(base, "clock.mjs");
-  writeFileSync(clock, CLOCK);
   const service = await testService(base);
   const env = {
     COORDINATION_KIT_SERVICE_SOCKET: service.path,
     GROK_CONFIG: '{"ui":{"a":1}}',
     HOME: base,
-    NODE_OPTIONS: `--import=${clock}`,
     PATH: `${bin}:${process.env.PATH}`,
     TMUX: "/user/tmux,1,0",
   };
   const entry = join(base, "dist", "cli.js");
   mkdirSync(join(base, "dist"));
   writeFileSync(entry, "");
-  symlinkSync(COMPANION, join(base, "dist", "grok.js"));
+  const companion = join(base, "dist", "grok.js");
+  writeFileSync(
+    companion,
+    `import { companion } from ${JSON.stringify(COMPANION)};
+companion(process.argv.slice(2), ${JSON.stringify({ ...TIMES, ...times })});
+`,
+  );
   const { leader, relay } = grokLaunch(base, { entry, env }, { conversation: OWN }, { model: "m" });
-  const [file, ...args] = relay!.map((word) => (word.endsWith("/grok.js") ? COMPANION : word));
+  const [file, ...args] = relay!;
   const options = ["--leader", "--leader-socket", leader!, "--session-id", OWN];
   const window = spawn(file!, [...args, "grok", ...options, "--permission-mode", "auto"], {
     env,
@@ -150,12 +137,6 @@ async function opened({ sleep }: { sleep?: string } = {}) {
     bin,
     /** The process of the companion. */
     client: () => Number(service.subscribed[0]!.at(-1)),
-    /** Move the clock of the companion to MS after the time. */
-    later: (ms: number) => {
-      // In one step, because the companion reads the file at any time.
-      writeFileSync(join(base, "next"), String(ms));
-      renameSync(join(base, "next"), join(base, "later"));
-    },
     leader: leader!,
     mode,
     read,
@@ -197,10 +178,10 @@ it("gives a notice as the argument of a second window, which it then kills", asy
     ...["--workspace", expect.any(String), "wake", "next", "--harness", "grok"],
     ...["--conversation", OWN, "--client", String(client())],
   ]);
+  const began = Date.now();
   notify("notice one", 0);
   await vi.waitFor(() => expect(seconds()).toHaveLength(1), 5_000);
   const [first] = seconds();
-  const began = Date.now();
   expect(first!.argv).toEqual([
     ...["--leader", "--leader-socket", leader, "--resume", OWN, "--permission-mode", "auto"],
     "notice one",
@@ -213,7 +194,7 @@ it("gives a notice as the argument of a second window, which it then kills", asy
   notify("notice two", 1);
   notify("notice three", 2);
   await vi.waitFor(gone(first!.pid), 5_000);
-  expect(Date.now() - began).toBeGreaterThan(1_500);
+  expect(Date.now() - began).toBeGreaterThanOrEqual(TIMES.settle);
   await vi.waitFor(() => expect(seconds()).toHaveLength(2), 5_000);
   expect(seconds()[1]!.argv.at(-1)).toBe("notice three");
   // After a restart of the service, the same notice comes again.
@@ -234,7 +215,7 @@ it("is connected only while the window has exactly one conversation open, and fo
   notify("notice early", 1);
   await vi.waitFor(() => expect(connections()).toBe(0), 5_000);
   show();
-  await pause(1_500);
+  await pause(2 * TIMES.look);
   expect([connections(), subscribed.length, seconds().length]).toEqual([0, 1, 0]);
   show(OTHER);
   await vi.waitFor(() => expect(subscribed).toHaveLength(2), 5_000);
@@ -245,20 +226,18 @@ it("is connected only while the window has exactly one conversation open, and fo
 it.each(["none", "other"])(
   "ends the wakes of the window when the second one gets no row of the conversation: %s",
   async (mode) => {
-    const found = await opened();
+    const attach = 2_000;
+    const found = await opened({ attach });
     found.mode(mode);
+    const began = Date.now();
     found.notify("notice lost");
     await vi.waitFor(() => expect(found.seconds()).toHaveLength(1), 5_000);
-    // It has 10 seconds to open the conversation.
-    found.later(5_000);
-    await pause(300);
-    expect(processIdentity(found.seconds()[0]!.pid)).not.toBeNull();
     found.notify("notice behind it", 2);
-    found.later(10_000);
     await vi.waitFor(gone(found.seconds()[0]!.pid), 5_000);
+    expect(Date.now() - began).toBeGreaterThanOrEqual(attach);
     await vi.waitFor(() => expect(found.connections()).toBe(0));
     // Longer than until the next look at the window.
-    await pause(1_500);
+    await pause(2 * TIMES.look);
     expect([found.subscribed.length, found.seconds().length]).toEqual([1, 1]);
     untouched(found);
     // It still ends with the window.
@@ -281,7 +260,7 @@ it("ends with the window, and kills the second one", async () => {
 }, 20_000);
 
 it("leaves no second window when it is killed itself", async () => {
-  const found = await opened({ sleep: "#!/bin/sh\nexec /bin/sleep 2\n" });
+  const found = await opened({ orphan: 2_000 });
   found.mode("none");
   found.notify("notice");
   await vi.waitFor(() => expect(found.seconds()).toHaveLength(1), 5_000);

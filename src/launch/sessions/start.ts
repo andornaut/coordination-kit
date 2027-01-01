@@ -478,7 +478,10 @@ async function giveItem(
     return failed("no session was created");
   }
   try {
-    const { id, unshared, unwoken, warnings } = await ports.coordination.giveItem(start);
+    const { id, unshared, unwoken, warnings } = await ports.coordination.giveItem(
+      start,
+      ports.sleep,
+    );
     return {
       ...report,
       problems: [

@@ -3,6 +3,7 @@
 // `itemAddress` and `giveItem` act as the operator.
 import type { ControlSocket } from "../adapters/shared/endpoints.ts";
 import type { Harness } from "../registry/schema.ts";
+import type { Sleep } from "./types.ts";
 
 /** The work item that `session start --work` gives to a one-off session of its own. */
 export interface ItemStart {
@@ -137,9 +138,12 @@ export interface Coordination {
   /**
    * Assign the item to its one-off session as the caller, with the message ID that tells the session, and
    * wake it. Again for a session that has the item, it sends only what an earlier call did not. It throws
-   * only when nothing was stored.
+   * only when nothing was stored. SLEEP is its wait before it wakes the session again.
    */
-  giveItem: (start: ItemStart) => Promise<{
+  giveItem: (
+    start: ItemStart,
+    sleep: Sleep,
+  ) => Promise<{
     readonly id: string;
     /** Why the assignment is not shared with other clones, or null. */
     readonly unshared: string | null;

@@ -25,14 +25,6 @@ import { workSync } from "../workJournal.ts";
 import * as itemStart from "./itemStart.ts";
 import { sessionCommands } from "./sessions.ts";
 
-// The wait of one second before a wake is tried again passes at once.
-vi.mock("node:timers/promises", async (original) => {
-  const timers = await original<typeof import("node:timers/promises")>();
-  const setTimeout: typeof timers.setTimeout = (ms, ...rest) =>
-    timers.setTimeout(ms === 1_000 ? 0 : ms, ...rest);
-  return { ...timers, setTimeout };
-});
-
 const HARNESS = ["--harness", "pi-roam"];
 const ITEM = `${KIT}:sk-0001`;
 const ADDRESS = `${KIT}/sk-0001`;

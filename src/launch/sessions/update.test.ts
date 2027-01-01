@@ -9,10 +9,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 
 import { test, vi } from "vitest";
 
+import { userStateDirectory } from "../../core/configuration/findWorkspace.ts";
+import { holdLock } from "../../core/files/lock.ts";
 import { scratchDirectory, writeUserConfig } from "../../core/testFixtures.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { command } from "../testing/command.ts";
@@ -155,16 +157,9 @@ test("a start and a restart that another command keeps out update nothing", asyn
   ports.updateHarness = async (harness) => {
     updated.push(harness);
   };
-  // Shortens the wait for the lock. macOS takes it without a command, so it waits in full there.
-  const bin = scratchDirectory("ck-flock-");
-  const { PATH = "" } = process.env;
-  writeFileSync(join(bin, "flock"), `#!/bin/sh\nPATH='${PATH}' exec flock -x -E 75 -w 0.1 3\n`, {
-    mode: 0o755,
-  });
+  ports.lockWaits = { lifecycle: 0.1 };
   const state = workspaceLayout({ root });
   await withWorkspaceLifecycle(state, async () => {
-    vi.stubEnv("PATH", `${bin}${delimiter}${PATH}`);
-    t.onTestFinished(() => void vi.unstubAllEnvs());
     const refusal = /Another command is changing sessions/;
     await Promise.all([
       assert.rejects(run(start, "ada"), refusal),
@@ -172,7 +167,21 @@ test("a start and a restart that another command keeps out update nothing", asyn
     ]);
   });
   assert.deepEqual(updated, []);
-}, 30_000);
+});
+
+test("an update that another one keeps out for too long is a warning", async (t) => {
+  const { ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
+  ports.lockWaits = { update: 0.1 };
+  ports.updateHarness = async () => assert.fail("two updates at once");
+  const directory = userStateDirectory();
+  mkdirSync(directory, { recursive: true });
+  const other = holdLock(join(directory, "update-claude.lock"));
+  t.onTestFinished(() => other.release());
+  const { code, report } = await run(start, "--harness", "claude");
+  assert.equal(code, 0);
+  assert.deepEqual(codes({ problems: report.warnings }), ["harness-not-updated"]);
+  assert.match(report.warnings[0].message, /lock is held by another process/);
+});
 
 test("a failed update is a warning, and the session starts", async (t) => {
   const { ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);

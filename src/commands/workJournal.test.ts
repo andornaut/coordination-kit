@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -706,6 +706,7 @@ describe("work sync against the work file on main", () => {
       [second]: workFile(second, "Second", "approved"),
     });
     const hook = join(a.kit, ".git", "hooks", "pre-push");
+    mkdirSync(dirname(hook));
     const count = join(a.base, "moves");
     /** Move the remote journal branch before each of the next `limit` pushes. */
     function moves(limit: number) {

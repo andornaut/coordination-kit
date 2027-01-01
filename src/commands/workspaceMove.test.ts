@@ -518,6 +518,17 @@ it("counts the file that names the old root as none once the move is complete", 
   expect(existsSync(marker)).toBe(false);
 });
 
+it("moves back to a folder that still has the plan of the move away from it", async () => {
+  const fixture = await workspace();
+  const { base, old } = fixture;
+  const to = join(base, "new");
+  await interrupted(old, to, "old configuration");
+  // After a power failure, or when the user deletes it: without this file, nothing finishes the first move.
+  rmSync(join(to, ".coordination-kit/workspace-arriving.json"));
+  await move(to, old);
+  await expectWhole(old, fixture);
+});
+
 it("names the copies of instructions whose folder is written through the parent of the root", async () => {
   const { base, old } = await workspace();
   const file = join(old, "coordination-kit.json");

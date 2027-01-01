@@ -73,6 +73,13 @@ function remove(directory: string): void {
   rmSync(directory, { force: true, maxRetries: 3, recursive: true });
 }
 
+/** A fresh temporary directory, removed after the file's tests. */
+export function fileDirectory(prefix: string): string {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  unfinished.push(directory);
+  return directory;
+}
+
 /**
  * A fresh temporary directory, removed when the current test finishes or, when made outside a
  * test, after the file's tests.

@@ -115,6 +115,16 @@ describe("dist/cli.js", () => {
   });
 });
 
+describe("dist/grok.js", () => {
+  it("runs as a program", () => {
+    const args = [join(root, "dist/grok.js"), "config", '{"model":"m"}'];
+    const env = { PATH: process.env.PATH };
+    expect(JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8", env }))).toEqual({
+      models: { default: "m" },
+    });
+  });
+});
+
 describe("packed package", () => {
   it("contains exactly the bundles, the files Pi loads and metadata", () => {
     const [pack] = JSON.parse(

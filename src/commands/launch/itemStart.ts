@@ -1,7 +1,5 @@
 // The work item of a one-off session: its assignment by `session start --work`, and whether the session
 // lost it.
-import { setTimeout } from "node:timers/promises";
-
 import { itemOf } from "../../core/address.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { errorMessage } from "../../core/errors.ts";
@@ -69,14 +67,14 @@ export function itemStarts(io: Io, root: string): Pick<Coordination, "giveItem" 
     return { context, pulled, ref };
   };
   return {
-    giveItem: async ({ harness, item, reassign }) => {
+    giveItem: async ({ harness, item, reassign }, sleep) => {
       const { context, pulled: journal, ref } = named(item);
       const input = { harness, pulled: await journal, reassign };
       const { id, wake, warnings } = await workStart(context, ref, input);
       // It is stored, so what fails from here on is a problem of its own.
       let unwoken = await failure(wake);
       if (unwoken !== null) {
-        await setTimeout(WAKE_RETRY_MS);
+        await sleep(WAKE_RETRY_MS);
         unwoken = await failure(wake);
       }
       let sync: SyncNote | null = null;

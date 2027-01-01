@@ -13,20 +13,28 @@ import { commandFile } from "./adapters/shared/commandFile.ts";
 import { optionValue, processIdentity } from "./adapters/shared/process.ts";
 import { cliBeside, sessionSubscription } from "./adapters/shared/subscription.ts";
 
-/** How often the companion looks which conversations the window has open. */
-const LOOK_MS = 1_000;
-/** How often it looks whether the second window opened the conversation, and for how long. */
-const POLL_MS = 50;
-const ATTACH_MS = 10_000;
-/** How long the second window then stays. Grok has the notice after about 10 ms. */
-const SETTLE_MS = 2_000;
+/** How long the companion waits, in milliseconds. */
+const TIMES = {
+  /** For the second window to open the conversation. */
+  attach: 10_000,
+  /** Between its looks which conversations the window has open. */
+  look: 1_000,
+  /** Before a second window ends itself. */
+  orphan: 30_000,
+  /** Between its looks whether the second window opened the conversation. */
+  poll: 50,
+  /** Until it ends the second window that did. Grok has the notice after about 10 ms. */
+  settle: 2_000,
+};
+type Times = Readonly<typeof TIMES>;
+
 /**
- * Ends a second window whose companion died. Only SIGKILL leaves a question open that waits in the first
- * window: Grok answers it as cancelled when a window ends in any other way. In the pane TMUX starts with the
- * path of the socket of the pane's own server, which tmux leaves behind.
+ * The shell script of a second window, which after MS ends one whose companion died. Only SIGKILL leaves a
+ * question open that waits in the first window: Grok answers it as cancelled when a window ends in any other
+ * way. In the pane TMUX starts with the path of the socket of the pane's own server, which tmux leaves behind.
  */
-// eslint-disable-next-line no-template-curly-in-string -- an expansion of the shell
-const SECOND = '(sleep 30; rm -f "${TMUX%%,*}"; kill -9 $$) </dev/null >/dev/null 2>&1 & exec "$@"';
+const endingItself = (ms: number): string =>
+  `(sleep ${ms / 1000}; rm -f "\${TMUX%%,*}"; kill -9 $$) </dev/null >/dev/null 2>&1 & exec "$@"`;
 
 const wait = (ms: number): Promise<void> =>
   new Promise((done) => {
@@ -34,7 +42,7 @@ const wait = (ms: number): Promise<void> =>
   });
 
 /** Serve the window with the process PID, which was launched with the command line ARGV in ROOT. */
-function accompany(pid: number, root: string, argv: readonly string[]): void {
+function accompany(pid: number, root: string, argv: readonly string[], times: Times): void {
   const window = processIdentity(pid);
   const file = commandFile(process.env, "grok");
   const leader = optionValue(argv, "--leader-socket");
@@ -101,28 +109,29 @@ function accompany(pid: number, root: string, argv: readonly string[]): void {
     // A tmux server of its own for each window, which ends with it but leaves its socket file. With one name
     // for all, a new window can meet the server that is ending.
     const server = ["-L", `coordination-kit-grok-${process.pid}-${windows}`, "-f", "/dev/null"];
+    const ending = endingItself(times.orphan);
     const printed = execFileSync(
       "tmux",
       [
         ...[...server, "new-session", "-d", "-P", "-F", "#{pane_pid} #{socket_path}"],
         ...["-x", "120", "-y", "40"],
-        ...["/bin/sh", "-c", SECOND, "sh", grok, ...args, "--permission-mode", mode, text],
+        ...["/bin/sh", "-c", ending, "sh", grok, ...args, "--permission-mode", mode, text],
       ],
-      { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"], timeout: ATTACH_MS },
+      { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"], timeout: times.attach },
     ).trimEnd();
     const space = printed.indexOf(" ");
     const started = Number(printed.slice(0, space));
     socket = printed.slice(space + 1);
     second = processIdentity(started) ?? undefined;
-    const deadline = Date.now() + ATTACH_MS;
+    const deadline = Date.now() + times.attach;
     while (!conversations(started).includes(conversation)) {
       if (second === undefined || Date.now() >= deadline) {
         return false;
       }
       // eslint-disable-next-line no-await-in-loop
-      await wait(POLL_MS);
+      await wait(times.poll);
     }
-    await wait(SETTLE_MS);
+    await wait(times.settle);
     return true;
   };
 
@@ -177,15 +186,24 @@ function accompany(pid: number, root: string, argv: readonly string[]): void {
   for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"] as const) {
     process.on(signal, end);
   }
-  setInterval(look, LOOK_MS);
+  setInterval(look, times.look);
 }
 
-const [what, first, root, ...argv] = process.argv.slice(2);
-if (what === "config" && first !== undefined) {
-  process.stdout.write(grokConfig(process.env, JSON.parse(first) as object));
-} else if (what === "wake" && root !== undefined) {
-  accompany(Number(first), root, argv);
-} else {
-  process.stderr.write("coordination-kit: session start starts this for a Grok session\n");
-  process.exitCode = 2;
+/** Run the command line ARGV of the companion. */
+export function companion(
+  [what, first, root, ...argv]: readonly string[],
+  times: Times = TIMES,
+): void {
+  if (what === "config" && first !== undefined) {
+    process.stdout.write(grokConfig(process.env, JSON.parse(first) as object));
+  } else if (what === "wake" && root !== undefined) {
+    accompany(Number(first), root, argv, times);
+  } else {
+    process.stderr.write("coordination-kit: session start starts this for a Grok session\n");
+    process.exitCode = 2;
+  }
+}
+
+if (import.meta.main) {
+  companion(process.argv.slice(2));
 }
