@@ -14,7 +14,7 @@ export const defineTask = same, defineExtension = same, normalizeContext = same;
 export const SessionHarness = "harness";
 export const until = async (watchable) => watchable.value;
 export const BACKGROUND_CONTEXT = "background";
-export const sessionOf = same, withTicks = same;
+export const sessionOf = same, withTicks = same, reportError = () => {};
 export const Workspace = "workspace", OneThing = "one", Things = "things";
 export const ThisDevice = { name: "device" }, SessionWorkspace = "session";
 export const makeWorkspace = (things, kind, make) => things.make(make);
@@ -166,6 +166,12 @@ describe("the session of a review", () => {
       "client",
       "background",
     ]);
+  });
+
+  it("gives the report also when the session cannot be removed", async () => {
+    const { host, removeWorkspace } = server(async () => REPORT);
+    removeWorkspace.mockRejectedValueOnce(new Error("busy"));
+    expect(await review(choice, "x", SCHEMA, host, "client")).toEqual(REPORT);
   });
 
   it("is told apart from a session that the user named", () => {

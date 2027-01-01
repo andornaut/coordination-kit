@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import {
   BACKGROUND_CONTEXT,
   type Context,
+  reportError,
   sessionOf,
   withTicks,
   Workspace,
@@ -31,13 +32,21 @@ const NAME = "Coordination Kit review ";
 export const isReview = (name: string): boolean =>
   /^Coordination Kit review [\da-f-]{36}$/.test(name);
 
-/** Remove the session of a review that is over. */
+/** Remove the session of a review that is over. The next start of the server tries again after a failure. */
 export const removeReview = (session: WorkspaceId, host: Host): Promise<void> =>
-  host.root(async (ctx) => {
-    const workspace = await (await ctx.get(Things, {})).pi({}, ctx);
-    const above = withTicks(await ctx.get(Workspace, { workspace }), "move");
-    await above?.removeWorkspace({ workspace: session }, ctx);
-  }, BACKGROUND_CONTEXT);
+  host
+    .root(async (ctx) => {
+      const workspace = await (await ctx.get(Things, {})).pi({}, ctx);
+      const above = withTicks(await ctx.get(Workspace, { workspace }), "move");
+      await above?.removeWorkspace({ workspace: session }, ctx);
+    }, BACKGROUND_CONTEXT)
+    .catch((error: unknown) =>
+      reportError(
+        "andornaut.coordination-kit: a review cannot be removed",
+        error,
+        BACKGROUND_CONTEXT,
+      ),
+    );
 
 /** What the model CHOICE answers to PROMPT, in the form of the JSON schema SCHEMA. */
 export async function review(

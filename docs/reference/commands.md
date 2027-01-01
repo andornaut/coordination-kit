@@ -2064,8 +2064,8 @@ lacks approval, the command returns `work-plan-unapproved`.
 
 The reviewer gets the diff, previous findings and [prompt](configuration.md#review) in an empty directory
 with no shell, web search or session identity. It cannot write to the checkout. On Pi Roam it has no tool but
-the form of the report, gets no instructions or skills of the user and makes no session. The kit delimits the
-diff with a random marker and accepts only the harness's structured report.
+the form of the report and gets no instructions or skills of the user. The server lists it as the session
+`Coordination Kit review UUID` until it ends, and then removes it. The kit delimits the diff with a random marker and accepts only the harness's structured report.
 
 Exits 0 when the review passes and 1 when it requires changes, which is when a finding is `blocking`. The JSON is
 `{schema, project, id, base, head, verdict, findings, next, pr, workFile}`, with `pr` as in [work show](#work-show), `verdict` `pass` or `changes-required`, and each
