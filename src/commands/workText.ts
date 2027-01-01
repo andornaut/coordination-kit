@@ -319,7 +319,7 @@ export function showText(
   return textOf([
     `${name(result)}${title === null ? "" : `: ${oneLine(title)}`}`,
     workFile === null
-      ? "Work file: none on the default branch"
+      ? "Work file: none committed"
       : `Work file: ${join(result[checkout] ?? "", workFile.path)}${
           result[checkout] === null ? ` on branch ${workFile.branch}` : ""
         }, ${oneLine(workFile.status ?? "without a status")}`,

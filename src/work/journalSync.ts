@@ -188,7 +188,7 @@ function matchesWorkFile(
     invalid.push({
       code: "work-file-missing",
       id: item.id,
-      message: "the item has no work file on the default branch",
+      message: "the item has no committed work file",
     });
     return false;
   }

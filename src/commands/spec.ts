@@ -373,7 +373,7 @@ export const SPECS = {
     options: WORK_NEW_OPTIONS,
     summary:
       "write the work file of a new item, proposed or approved, without committing it; the item " +
-      "exists once the file is on the default branch; WORK is [PROJECT:]PREFIX-NNNN, or " +
+      "exists once the file is committed on the branch that this prints; WORK is [PROJECT:]PREFIX-NNNN, or " +
       "PROJECT: alone or nothing for the next free ID; with --plan, the item needs a plan that the user " +
       "approves before it is built; with --review, it needs a passing review before it closes; with " +
       "--pr, the file is written in a new worktree on a branch named after the item, which a person " +

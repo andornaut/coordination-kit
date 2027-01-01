@@ -23,7 +23,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   "owner-unresolved": "the role in the work file is not a role of the item's project",
   "parent-conflict": "the item already started with another parent or without one",
   "parent-invalid": "an item cannot be its own parent",
-  "parent-missing": "the parent has no work file on its project's default branch",
+  "parent-missing": "the parent has no committed work file",
   "project-owner-unconfigured": "--role must name a role of the item's project",
   "project-unavailable": "the project's directory is missing or outside its checkout",
   "question-closed": "the question is already answered or cancelled",
@@ -51,7 +51,7 @@ export const REASONS: Readonly<Record<string, string>> = {
     "a work item title is one line of at most 2000 characters",
   "work-finished": "the item is already closed",
   "work-mismatch": "the question names another work item",
-  "work-not-open": "the item is closed, or has no work file on the default branch",
+  "work-not-open": "the item is closed, or has no committed work file",
   "work-project-mismatch": "the item must be of the project whose role asks",
   "work-project-required": "name the project: the working directory belongs to none",
 };
