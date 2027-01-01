@@ -1,3 +1,6 @@
+/** Where every repository is. */
+export const HOST = "github.com";
+
 /** A GitHub repository on github.com, `OWNER/REPO`. */
 export interface ForgeTarget {
   readonly repository: string;

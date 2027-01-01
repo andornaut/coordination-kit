@@ -11,7 +11,7 @@ export interface CiClock {
 }
 
 export interface WorkContext extends StoreServiceContext {
-  /** Local Git reads; fetches and pushes use a network-capable runner. */
+  /** Local Git; fetches and pushes use a network-capable runner. */
   readonly git: GitRunner;
   readonly projects: readonly Project[];
   /** The caller's working directory: it selects a bare work ID's project. */

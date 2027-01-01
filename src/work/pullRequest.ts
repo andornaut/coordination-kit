@@ -1,0 +1,219 @@
+// How an item that needs a pull request reaches the default branch: the commands for the agent, and what
+// GitHub says about the merge. Only people merge, and the kit opens no pull request itself.
+import {
+  branchPullRequests,
+  mergedPullRequest,
+  type PullRequest,
+} from "../adapters/forge/index.ts";
+import { shellWord } from "../core/cli/command.ts";
+import { type GitRunner, refTip } from "../core/git.ts";
+import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import type { WorkRecord } from "../store/work-records/work.ts";
+import type { CommittedWorkFile } from "./committed.ts";
+import type { WorkContext } from "./context.ts";
+import { forgeFailed, remoteForge } from "./forgeRemote.ts";
+import { contains } from "./itemFiles.ts";
+import { needs } from "./needs.ts";
+import { defaultBranchRef, type Project, projectCheckout, projectRemote } from "./projects.ts";
+
+interface PullRequestItem {
+  readonly project: Project;
+  readonly id: string;
+  readonly file: Pick<
+    CommittedWorkFile,
+    "branch" | "fields" | "path" | "status" | "text" | "title"
+  >;
+}
+
+export interface PullRequestSteps {
+  /** The branch that the pull request is merged into. */
+  readonly base: string;
+  /**
+   * The commands that open the draft: the push of the branch, until the remote has it, and the one that
+   * opens it. None while the branch has no commit of its own.
+   */
+  readonly open: readonly string[];
+  /** The command that marks it as ready for review. */
+  readonly ready: string;
+}
+
+/** The GitHub repository, `OWNER/REPO`, of a project whose item needs a pull request. */
+export function pullRequestRepository(git: GitRunner, project: Project): string {
+  try {
+    return remoteForge(git, projectCheckout(project), projectRemote(project)).repository;
+  } catch (error) {
+    if (
+      error instanceof StoreError &&
+      (error.code === "project-forge-unconfigured" || error.code === "remote-missing")
+    ) {
+      throw new ReasonedStoreError(
+        "project-forge-unconfigured",
+        "an item that needs a pull request needs a project whose Git remote is on github.com",
+      );
+    }
+    throw error;
+  }
+}
+
+const remoteBranch = (project: Project, id: string) =>
+  `refs/remotes/${projectRemote(project)}/${id}`;
+
+/** The commands for the pull request that the item needs, or null for an item that needs none. */
+export function pullRequestSteps(
+  { git, layout }: Pick<WorkContext, "git" | "layout">,
+  item: PullRequestItem,
+  record: WorkRecord | null,
+): PullRequestSteps | null {
+  const { file, id, project } = item;
+  if (!needs(layout, item, record, "pr")) {
+    return null;
+  }
+  const checkout = projectCheckout(project);
+  let repository: string;
+  try {
+    repository = `--repo ${pullRequestRepository(git, project)}`;
+  } catch (error) {
+    if (
+      error instanceof StoreError &&
+      (error.code === "project-forge-unconfigured" || error.code === "remote-ambiguous")
+    ) {
+      // `work take` refuses the item with the reason.
+      return { base: project.branch, open: [], ready: `gh pr ready ${id}` };
+    }
+    throw error;
+  }
+  const title = shellWord(file.title === null ? id : `${id}: ${file.title}`);
+  const create =
+    `gh pr create --draft ${repository} --base ${shellWord(project.branch)} --head ${id} ` +
+    `--title ${title} --body ${shellWord(`Work file: ${file.path}`)}`;
+  const push = `git -C ${shellWord(checkout)} push -u ${shellWord(projectRemote(project))} ${id}`;
+  const local = `refs/heads/${id}`;
+  const open =
+    refTip(git, checkout, remoteBranch(project, id)) !== undefined
+      ? [create]
+      : refTip(git, checkout, local) === undefined ||
+          contains(git, checkout, defaultBranchRef(project), local)
+        ? []
+        : [push, create];
+  return { base: project.branch, open, ready: `gh pr ready ${id} ${repository}` };
+}
+
+/**
+ * What the agent does first to open the draft, or about one that it may have opened; empty while the
+ * branch has no commit. `again` is the `work take` that prints the next command.
+ */
+export function openingSteps(pr: PullRequestSteps | null, again: string): string[] {
+  const [first, second] = pr?.open ?? [];
+  if (first === undefined) {
+    return [];
+  }
+  return second === undefined
+    ? [`Unless the branch has a pull request, run \`${first}\`. Push after each commit.`]
+    : [
+        `Run \`${first}\`.`,
+        `Run \`${second}\`.`,
+        `Run \`${again}\` again, which prints the next command.`,
+      ];
+}
+
+/** What the agent does between the finished change and `work close`. */
+export const landing = ({ base, ready }: PullRequestSteps, path: string, id: string): string =>
+  `commit status: done in ${path} on branch ${id}, push it, run ${ready}, wait until a person merged ` +
+  `the pull request, pull branch ${base}`;
+
+/** Why an item whose work file is not done on the default branch cannot close yet. */
+export async function unmergedReason(
+  context: WorkContext,
+  { id, project }: Pick<PullRequestItem, "id" | "project">,
+): Promise<string> {
+  const { branch } = project;
+  const pull = (await readBranches(context.env, context.git, project, [id]))[0]!;
+  if (pull === null) {
+    return reasonLine(
+      `branch ${id} has no pull request into ${branch}; work take ${project.id}:${id} prints the command`,
+    );
+  }
+  const name = `pull request #${pull.number}`;
+  switch (pull.state) {
+    case "draft":
+      return reasonLine(
+        `${name} is a draft; push status: done on branch ${id}, run gh pr ready ${id}, and wait until a ` +
+          "person merged it",
+      );
+    case "merged":
+      return reasonLine(
+        pull.merged !== null &&
+          contains(context.git, projectCheckout(project), defaultBranchRef(project), pull.merged)
+          ? `${name} is merged, but the work file on branch ${branch} is not done; set it with another ` +
+              `pull request from branch ${id}`
+          : `${name} is merged, and branch ${branch} here lacks it; pull ${branch}, then retry`,
+      );
+    case "closed":
+      return reasonLine(
+        `${name} was closed without a merge; reopen it, or set status: cancelled on branch ${id}`,
+      );
+    default:
+      return `${name} is not merged yet; a person merges it, then pull ${branch}`;
+  }
+}
+
+/** The pull request into the default branch of each of BRANCHES; null for one without. */
+export async function readBranches(
+  env: NodeJS.ProcessEnv,
+  git: GitRunner,
+  project: Project,
+  branches: readonly string[],
+): Promise<(PullRequest | null)[]> {
+  const repository = pullRequestRepository(git, project);
+  try {
+    return await branchPullRequests(env, repository, project.branch, branches);
+  } catch (error) {
+    throw forgeFailed(error);
+  }
+}
+
+/** The merged pull request that brought COMMIT to the default branch; without one it refuses. */
+export async function requireMerged(
+  { env, git }: WorkContext,
+  { id, project }: Pick<PullRequestItem, "id" | "project">,
+  commit: string,
+): Promise<PullRequest> {
+  const repository = pullRequestRepository(git, project);
+  let pull: PullRequest | null;
+  try {
+    pull = await mergedPullRequest(env, repository, project.branch, id, commit);
+  } catch (error) {
+    throw forgeFailed(error);
+  }
+  if (pull === null) {
+    throw new ReasonedStoreError(
+      "pull-request-required",
+      reasonLine(
+        `commit ${commit.slice(0, 12)} set the item to done on ${project.branch}, and no merged pull ` +
+          `request of branch ${id} has it`,
+      ),
+    );
+  }
+  return pull;
+}
+
+/**
+ * How to delete the branch of an item, whose merged pull request is PULL: `-D` when nothing is lost,
+ * because GitHub merged its last commit, or the remote has every commit of a branch that is not merged.
+ * Null when such a branch has a commit that is only here.
+ */
+export function branchDeletion(
+  git: GitRunner,
+  { file, id, project }: Pick<PullRequestItem, "file" | "id" | "project">,
+  pull: PullRequest | null,
+): "-D" | "-d" | null {
+  const checkout = projectCheckout(project);
+  const local = `refs/heads/${id}`;
+  if (pull !== null && refTip(git, checkout, local) === pull.head) {
+    return "-D";
+  }
+  if (file.branch === project.branch) {
+    return "-d";
+  }
+  return contains(git, checkout, remoteBranch(project, id), local) ? "-D" : null;
+}

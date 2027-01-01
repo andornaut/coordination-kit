@@ -33,7 +33,9 @@ function setup() {
   const { base, kit } = fixture;
   const remote = join(base, "remote.git");
   git(base, "init", "-q", "--bare", "-b", "main", remote);
-  git(kit, "remote", "add", "origin", remote);
+  const url = "https://github.com/owners/sample-kit.git";
+  git(kit, "remote", "add", "origin", url);
+  git(kit, "config", `url.${remote}.insteadOf`, url);
   git(kit, "push", "-q", "origin", "main");
   git(kit, "remote", "set-head", "origin", "main");
   /** Commit FILES on the branch NAME, new from main, and go back to main. */
@@ -186,6 +188,7 @@ describe("an item whose work file is only on its own branch", () => {
   it("is shown, taken, blocked and counted like any other, and is open until the merge", async () => {
     const at = setup();
     at.branch(ID, file("Mine", "approved", { plan: "required", pr: "required" }));
+    git(at.kit, "push", "-q", "origin", ID);
     const taken = await at.json("work", "take", ID);
     const workFileOf = { branch: ID, path: path(ID), status: "approved" };
     expect(taken).toMatchObject({ plan: "missing", workFile: workFileOf });
@@ -207,7 +210,6 @@ describe("an item whose work file is only on its own branch", () => {
     expect((await at.run("text", "work", "show", ID)).out).toContain(
       `\nWork file: ${path(ID)} on branch ${ID}, approved\n`,
     );
-    expect((await at.run("json", "work", "close", ID)).err).toContain("work-not-done");
     const created = await at.json("work", "new", "--title", "Next", "--scope", "Next.");
     expect(created.id).toBe("sk-0006");
     const again = await at.run("json", "work", "new", ID, "--title", "X", "--scope", "X.");

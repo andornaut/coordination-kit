@@ -1,5 +1,6 @@
 // The work of each project, for `status`: what is live, what ships next, what is in progress and
 // what is planned. It reads the local Git repository without a fetch.
+import type { PullRequest } from "../adapters/forge/index.ts";
 import type { GitRunner } from "../core/git.ts";
 import { errorText } from "../work/failure.ts";
 import type { ReviewState } from "../work/review.ts";
@@ -41,7 +42,7 @@ interface Branch {
 }
 
 /** An open work item. Without the store its progress is null. */
-interface StatusItem {
+export interface StatusItem {
   readonly id: string;
   readonly title: string | null;
   readonly milestone: string | null;
@@ -50,6 +51,14 @@ interface StatusItem {
   readonly plan: PlanState | null;
   /** The state of the review that it needs; null when it needs none, or without the store. */
   readonly review: ReviewState | null;
+  /**
+   * The pull request that it needs, by what it waits for or how it ended: `none` without one, and
+   * `unknown` when GitHub was not read. Null when it needs none.
+   */
+  readonly pr: {
+    readonly number: number | null;
+    readonly state: PullRequest["state"] | "none" | "unknown";
+  } | null;
   /** The session that has it, or null. */
   readonly session: string | null;
 }
@@ -128,9 +137,10 @@ function openBranches(git: GitRunner, checkout: string, main: string): Branch[] 
 
 function statusItem(item: InventoryItem, storeRead: boolean): StatusItem {
   const { assignee, blocked, id, milestone, plan, review, title } = item;
+  const pr = item.pr === null ? null : { number: null, state: "unknown" as const };
   return storeRead
-    ? { blocked, id, milestone, plan, review, session: assignee, title }
-    : { blocked: null, id, milestone: null, plan, review, session: null, title };
+    ? { blocked, id, milestone, plan, pr, review, session: assignee, title }
+    : { blocked: null, id, milestone: null, plan, pr, review, session: null, title };
 }
 
 /** What Git shows of a project whose default branch is at `main`. */

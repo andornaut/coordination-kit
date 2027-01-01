@@ -104,6 +104,7 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       err: "",
       json: {
         project: "sample",
+        branch: "main",
         id: "sample-0001",
         next: "work take sample:sample-0001",
         path,

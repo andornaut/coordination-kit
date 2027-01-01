@@ -1,13 +1,13 @@
-// What an item asks for besides its work: a plan that the user approved, and a review that passed. Its
-// work file asks for them with the fields `plan` and `review`, its project with `required` in the settings of
-// the same name.
+// What an item asks for besides its work: a plan that the user approved, a review that passed, and a pull
+// request that a person merged. Its work file asks for them with the fields `plan`, `review` and `pr`, its
+// project with `required` in the settings of the same name.
 import type { Layout } from "../core/configuration/layout.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
 import { type PlanState, planState } from "../workfiles/files.ts";
 import type { CommittedWorkFile } from "./committed.ts";
 import type { Project } from "./projects.ts";
 
-type Need = "plan" | "review";
+export type Need = "plan" | "pr" | "review";
 
 interface Item {
   readonly project: Pick<Project, "id">;

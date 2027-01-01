@@ -24,8 +24,10 @@ import {
   type workReview,
   type workShow,
   type workTake,
+  type workUnblock,
 } from "../work/live.ts";
 import type { workNew } from "../work/new.ts";
+import { landing, openingSteps } from "../work/pullRequest.ts";
 import { REVIEW_NEEDS, type ReviewState } from "../work/review.ts";
 import type { PlanState } from "../workfiles/files.ts";
 import type { Asked } from "./args.ts";
@@ -136,16 +138,18 @@ function changed(result: Written, line: string): Rendered {
 }
 
 export function newText(result: Awaited<ReturnType<typeof workNew>> & Synced): Rendered {
-  const { next, path, project, status, sync } = result;
+  const { branch, next, path, project, status, sync } = result;
   return withCauses(
     [
       `Wrote ${name(result)}, ${status}, to ${path}`,
       ...syncLines(sync),
-      ...nextLine(`commit the file on the default branch, then ${next}`),
+      ...nextLine(`commit the file on branch ${branch}, then ${next}`),
     ],
     syncCauses(project, sync),
   );
 }
+
+type Changed = Pick<Awaited<ReturnType<typeof workTake>>, "id" | "next" | "pr" | "workFile">;
 
 type Placed = Pick<Awaited<ReturnType<typeof workTake>>, "assignee" | "branch" | "worktree">;
 
@@ -159,25 +163,31 @@ function worktreeLines({ branch, worktree }: Placed): string[] {
 
 /**
  * The next step, with what `work review` and `work close` need before it: the commit of the change,
- * and the push of the finished work file.
+ * and the push of the finished work file, or the merge of the pull request `pr` with it.
  */
-function afterChange(next: string | null, { path }: { readonly path: string }): string | null {
+function afterChange({ id, next, pr, workFile }: Changed): string | null {
+  const { path } = workFile;
   if (next?.startsWith("work review ") === true) {
     return `commit the finished change, then ${next}`;
   }
   return next?.startsWith("work close ") === true
-    ? `push status: done in ${path} on the default branch, then ${next}`
-    : next;
+    ? pr === null
+      ? `push status: done in ${path} on the default branch, then ${next}`
+      : `${landing(pr, path, id)}, then ${next}`
+    : next?.startsWith("work take ") === true && pr?.open.length === 0
+      ? `commit the first change on branch ${id}, then ${next}`
+      : next;
 }
 
 export function takeText(
   result: Awaited<ReturnType<typeof workTake>> & Synced,
   find: SessionLookup,
 ): Rendered {
-  const { assignee, duplicate, next, notice, plan, project, review, sync, warnings, workFile } =
+  const { assignee, duplicate, notice, plan, pr, project, review, sync, warnings, workFile } =
     result;
   const taker = shownSession(find, assignee!.session);
-  const steps = planSteps(plan, name(result), workFile);
+  const opening = openingSteps(pr, `work take ${name(result)}`);
+  const steps = pr?.open.length === 2 ? [] : planSteps(plan, name(result), workFile);
   const need = reviewNeed(review);
   return withCauses(
     [
@@ -186,12 +196,20 @@ export function takeText(
       ...worktreeLines(result),
       ...syncLines(sync),
       ...(need === null ? [] : [need]),
+      ...(opening.length === 0
+        ? []
+        : [
+            `It reaches branch ${pr!.base} through a pull request:`,
+            ...opening.map((step, index) => `${index + 1}. ${step}`),
+          ]),
       ...(steps.length > 0
         ? [
             "It needs an approved plan before you build it:",
             ...steps.map((step, index) => `${index + 1}. ${step}`),
           ]
-        : nextLine(afterChange(next, workFile))),
+        : pr?.open.length === 2
+          ? []
+          : nextLine(afterChange(result))),
     ],
     [
       ...warnings.map(({ code, message }) => problemLine("warning", name(result), message, code)),
@@ -213,10 +231,10 @@ export function blockText(result: Awaited<ReturnType<typeof workBlock>> & Synced
   );
 }
 
-export function unblockText(result: Written): Rendered {
+export function unblockText(result: ReturnType<typeof workUnblock> & Synced): Rendered {
   const item = name(result);
   return changed(
-    { ...result, next: afterChange(result.next, result.workFile) },
+    { ...result, next: afterChange(result) },
     result.duplicate ? `${item} is not blocked` : `Unblocked ${item}`,
   );
 }
@@ -231,7 +249,7 @@ const findingLines = (findings: Reviewed["findings"]): string[] =>
   ]);
 
 export function reviewText(result: Reviewed): string {
-  const { base, findings, head, id, next, verdict } = result;
+  const { base, findings, head, id, next, pr, verdict } = result;
   const passed = verdict === "pass";
   const range = `${short(base)}..${short(head)}`;
   const count = counted(findings.length, "finding").toLowerCase();
@@ -240,7 +258,9 @@ export function reviewText(result: Reviewed): string {
     ...findingLines(findings),
     ...nextLine(
       passed
-        ? `land it with status: done, then ${next}`
+        ? pr === null
+          ? `land it with status: done, then ${next}`
+          : afterChange(result)
         : `commit the fixes on branch ${id}, then ${next}`,
     ),
   ]);
@@ -289,7 +309,7 @@ export function showText(
   },
   find: SessionLookup,
 ): string {
-  const { assignee, owner, plan, record, review, workFile } = result;
+  const { assignee, owner, plan, pr, record, review, workFile } = result;
   const title = workFile?.title ?? null;
   const running = { false: ", which is stopped", null: ", which may be running", true: "" };
   return textOf([
@@ -324,6 +344,7 @@ export function showText(
             : `Review: ${REVIEW_NEEDS[review]}; run work review ${name(result)}`,
           ...(review === "changes-required" ? findingLines(record!.review!.findings) : []),
         ]),
+    ...(pr === null ? [] : ["Pull request: needed; status shows its state"]),
     ...(record?.block == null
       ? []
       : [
@@ -399,6 +420,7 @@ interface ListedItem extends Item {
   readonly closedAt: string | null;
   readonly milestone: string;
   readonly plan: PlanState | null;
+  readonly pr: "required" | null;
   readonly review: ReviewState | null;
   readonly title: string | null;
   readonly [starter]: string | null;
@@ -445,8 +467,10 @@ export function listText(
   return textOf([
     `${titled(counted(result.items.length, noun), only ?? about)}${matching}`,
     ...result.items.map((item) => {
-      const { assignee, blocked, closedAt, milestone, plan, review, title } = item;
-      const waits = [planFact(plan), reviewFact(review)].filter((fact) => fact !== null);
+      const { assignee, blocked, closedAt, milestone, plan, pr, review, title } = item;
+      const waits = [planFact(plan), reviewFact(review), pr && "needs a PR"].filter(
+        (fact) => fact !== null,
+      );
       const facts = [
         milestone,
         ...(closedAt === null ? [] : [closedAt.slice(0, 10)]),

@@ -2,7 +2,7 @@
 // names the owner role and status, and the store records live progress and the session each item
 // is assigned to. Each write is the caller's: a session of the item's owner role, or from a plain
 // shell the operator.
-import type { ForgeCi } from "../adapters/forge/index.ts";
+import type { ForgeCi, PullRequest } from "../adapters/forge/index.ts";
 import { isOneOff, isTaskName, itemOf, roleOf, sessionNamer } from "../core/address.ts";
 import { command, shellWord } from "../core/cli/command.ts";
 import type { Layout } from "../core/configuration/layout.ts";
@@ -75,6 +75,16 @@ import {
   resolveItem,
   workFilePath,
 } from "./projects.ts";
+import {
+  branchDeletion,
+  landing,
+  openingSteps,
+  pullRequestRepository,
+  type PullRequestSteps,
+  pullRequestSteps,
+  requireMerged,
+  unmergedReason,
+} from "./pullRequest.ts";
 import { REVIEW_NEEDS, reviewRequest, type ReviewState, reviewState } from "./review.ts";
 import { reviewerOf, runReviewer } from "./reviewer.ts";
 import { itemWorktree, listedWorktree, removalCommand } from "./worktree.ts";
@@ -296,8 +306,19 @@ function requirePlan(context: WorkContext, at: Target, record: WorkRecord | null
   );
 }
 
-/** The command after the work on an item: the review that it needs, else its close. */
+/** The commands for the pull request that the item needs; null for an item that needs none. */
+const prOf = (context: WorkContext, at: Target, record: WorkRecord | null) =>
+  pullRequestSteps(context, reviewItem(at), record);
+
+/**
+ * The command after the work on an item: the review that it needs, else its close. For one whose pull
+ * request cannot be open yet it is the take, which prints how to open it.
+ */
 function afterWork(context: WorkContext, at: Target, record: WorkRecord): string {
+  const pr = prOf(context, at, record);
+  if (pr !== null && pr.open.length !== 1) {
+    return `work take ${itemName(at)}`;
+  }
   const waits = !["passed", null].includes(reviewOf(context, at, record));
   return `work ${waits ? "review" : "close"} ${itemName(at)}`;
 }
@@ -377,6 +398,14 @@ async function wakeWorkNotice(context: WorkContext, result: WorkOutput): Promise
 function requireStatus(at: Target, statuses: readonly string[], code: string): void {
   if (!statuses.includes(at.file.status ?? "")) {
     throw new StoreError(code);
+  }
+}
+
+/** Refuse a take of an item that is not open, or that no pull request can bring to the default branch. */
+function requireTakeable({ git, layout }: WorkContext, at: Target): void {
+  requireStatus(at, OPEN_STATUSES, "work-not-open");
+  if (needs(layout, at, null, "pr")) {
+    pullRequestRepository(git, at.project);
   }
 }
 
@@ -470,7 +499,7 @@ export async function workStartAddress(
   }
   const actor = identifyCaller(at.registry, context.env);
   authorizeGiver(context, at, actor);
-  requireStatus(at, OPEN_STATUSES, "work-not-open");
+  requireTakeable(context, at);
   const record = await withStore(context, (store) => readWorkRecord(store, at.ref), {
     existingOnly: true,
   });
@@ -492,14 +521,22 @@ function startBody(context: WorkContext, at: Target, id: string, record: WorkRec
   const item = itemName(at);
   const plan = planSteps(planOf(context.layout, at, record), item, at.file, kit);
   const review = reviewNeed(reviewOf(context, at, record));
+  const pr = prOf(context, at, record);
   const build = `Run \`${next.startsWith("work ") ? kit(next) : next}\`${
     next.startsWith("work ") ? " once the work is done" : ""
   }. The rules of your work name the steps that follow.`;
+  const opening = openingSteps(pr, kit(`work take ${item}`));
+  const before =
+    pr?.open.length === 2 ? opening : [...opening, ...(plan.length > 0 ? plan : [build])];
   const steps = [
     `Run \`${kit(`msg close ${id}`)}\` now. That does not end this session.`,
-    ...(plan.length > 0 ? plan : [build]),
+    ...before,
     `Finish the item yourself, up to \`${kit(`work close ${item}`)}\`: you are its main session, ` +
-      "not a worker of another one, so also bring the change to the default branch.",
+      `not a worker of another one${
+        pr === null
+          ? ", so also bring the change to the default branch"
+          : `. Before that command, ${landing(pr, at.file.path, at.ref.id)}`
+      }.`,
   ];
   return [
     `You have the work item ${item}, and this session was started for it. Its work file is ` +
@@ -518,10 +555,14 @@ function startBody(context: WorkContext, at: Target, id: string, record: WorkRec
 }
 
 /**
- * The command after a take: the question about a plan that is not approved, the item's worktree, or with
- * one what follows the work.
+ * The command after a take: the push that the item's pull request needs first, the question about a plan
+ * that is not approved, the item's worktree, or with one what follows the work.
  */
 function nextStep(context: WorkContext, at: Target, record: WorkRecord): string {
+  const open = prOf(context, at, record)?.open ?? [];
+  if (open.length === 2) {
+    return open[0]!;
+  }
   if (planWaits(context, at, record)) {
     return planQuestion(itemName(at));
   }
@@ -562,7 +603,8 @@ export async function workTake(
   await wakeForItem(context, itemName(at));
   const plan = planOf(context.layout, at, written.record);
   const review = reviewOf(context, at, written.record);
-  return { ...result, ...placed, plan, [pulledJournal]: pulled, review, warnings };
+  const pr = prOf(context, at, written.record);
+  return { ...result, ...placed, plan, pr, [pulledJournal]: pulled, review, warnings };
 }
 
 /**
@@ -600,7 +642,7 @@ async function recordTake(context: WorkContext, item: ItemRef, input: TakeInput)
   const { oneOff } = input;
   const address = oneOff === undefined ? at.owner : oneOffAddress(at);
   const { actor, session } = taker(context, at, input.harness, address);
-  requireStatus(at, OPEN_STATUSES, "work-not-open");
+  requireTakeable(context, at);
   let parent: { id: string; project: Project } | null = null;
   if (input.parent !== undefined) {
     parent = resolveItem(context.git, context.projects, context.cwd, input.parent);
@@ -705,7 +747,7 @@ export async function workBlock(
   return wakeWorkNotice(context, blocked);
 }
 
-export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
+export function workUnblock(context: WorkContext, item: ItemRef) {
   const at = target(context, item);
   const actor = callerFor(context, at);
   const author = authorAt(context, at);
@@ -715,7 +757,7 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
       written.record.startedAt === null || planWaits(context, at, written.record)
         ? `work take ${itemName(at)}`
         : afterWork(context, at, written.record);
-    return output(at, written, next);
+    return { ...output(at, written, next), pr: prOf(context, at, written.record) };
   });
 }
 
@@ -724,6 +766,9 @@ interface ReviewOutput extends Pick<WorkReview, "base" | "findings" | "head" | "
   readonly project: string;
   readonly id: string;
   readonly next: string;
+  /** The commands for the pull request that the item needs, or null. */
+  readonly pr: PullRequestSteps | null;
+  readonly workFile: WorkOutput["workFile"];
 }
 
 /**
@@ -758,8 +803,10 @@ export async function workReview(
     ...report,
     id: at.ref.id,
     next: `work ${report.verdict === "pass" ? "close" : "review"} ${itemName(at)}`,
+    pr: prOf(context, at, record),
     project: at.project.id,
     schema: 1,
+    workFile: shownFile(at.file),
   };
 }
 
@@ -842,6 +889,7 @@ interface UnverifiedOutput extends Pick<
  * without a forge. An item that needs a review also needs its pass; see `requireReview`.
  * The finish records the released commit, and is refused when the work file has another status, need or `done`
  * commit after the wait, or the review no longer covers it.
+ * An item that needs a pull request also needs a merged one that brought its `done`, which GitHub says.
  * A done item whose plan is not approved is `work-plan-unapproved`. A superseded item needs a successor
  * there; a cancelled one closes. The owner of its open parent gets a message. `next` removes the
  * item's worktree and branch, when they exist.
@@ -869,7 +917,9 @@ export async function workClose(
   if (!(FINISH_STATUSES as readonly string[]).includes(at.file.status ?? "")) {
     throw new ReasonedStoreError(
       "work-not-done",
-      "set status done, cancelled or superseded in the work file on the default branch",
+      needs(context.layout, at, null, "pr")
+        ? await unmergedReason(context, reviewItem(at))
+        : "set status done, cancelled or superseded in the work file on the default branch",
     );
   }
   const status = at.file.status as FinishStatus;
@@ -883,10 +933,28 @@ export async function workClose(
     requirePlan(context, at, readWorkRecord(store, at.ref));
     return requireReview(context, at, actor, unreviewed, store);
   };
-  const { commit, reason } = await withStore(context, review, { existingOnly: true });
+  const { asksPr, commit, reason } = await withStore(
+    context,
+    (store) => ({
+      ...review(store),
+      asksPr: needs(context.layout, at, readWorkRecord(store, at.ref), "pr"),
+    }),
+    { existingOnly: true },
+  );
   const released = commit ?? done;
-  if (released !== null) {
-    requirePushed(context.git, at.project, released);
+  let pull: PullRequest | null = null;
+  if (released !== null && done !== null) {
+    if (asksPr) {
+      requirePushed(
+        context.git,
+        at.project,
+        released,
+        `this item reaches ${at.project.branch} only through a pull request of branch ${at.ref.id}`,
+      );
+      pull = await requireMerged(context, reviewItem(at), done);
+    } else {
+      requirePushed(context.git, at.project, released);
+    }
     const reading = await ci(released);
     if (reading !== undefined && reading.state !== "passed") {
       return {
@@ -901,7 +969,9 @@ export async function workClose(
       };
     }
   }
-  const next = removalCommand(context.git, at.project, at.ref.id);
+  const deletion = branchDeletion(context.git, reviewItem(at), pull);
+  const next =
+    deletion === null ? null : removalCommand(context.git, at.project, at.ref.id, deletion);
   const author = authorAt(context, at);
   const closed = withWorkWrite(context, (store) => {
     // A review or a commit may have come in during the CI wait.
@@ -911,6 +981,8 @@ export async function workClose(
       planOf(context.layout, { ...at, file }, null) !== planOf(context.layout, at, null) ||
       needs(context.layout, { ...at, file }, null, "review") !==
         needs(context.layout, at, null, "review") ||
+      needs(context.layout, { ...at, file }, null, "pr") !==
+        needs(context.layout, at, null, "pr") ||
       (done !== null && doneCommit(context.git, at.project, at.file.path) !== done)
     ) {
       throw new ReasonedStoreError(
@@ -1005,6 +1077,7 @@ export async function workShow(context: WorkContext, item: ItemRef) {
     ...shown,
     ...(await placement(context, placed, record)),
     plan: at === undefined ? null : planOf(context.layout, at, record),
+    pr: at === undefined ? null : prOf(context, at, record),
     review: at === undefined ? null : reviewOf(context, at, record),
   };
 }

@@ -262,7 +262,7 @@ describe("text output", () => {
     expect(await work("drop", "sk-0001")).toBe(`No session has ${item}\n`);
     expect(await work("new", "sk-0002", "--title", "New", "--scope", "Do it.")).toBe(
       `Wrote ${KIT}:sk-0002, proposed, to ${join(fixture.kit, "docs/work/sk-0002.md")}\n` +
-        `Next: commit the file on the default branch, then work take ${KIT}:sk-0002\n`,
+        `Next: commit the file on branch main, then work take ${KIT}:sk-0002\n`,
     );
     const sha = commit(fixture.kit, "Finish sk-0001", {
       "docs/work/sk-0001.md": workFile("sk-0001", "An item", "done"),

@@ -145,6 +145,7 @@ describe("work inventory", () => {
       id: "sk-0011",
       milestone: "done",
       plan: null,
+      pr: null,
       review: null,
       owner: KIT,
       started: false,

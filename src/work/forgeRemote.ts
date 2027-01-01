@@ -1,6 +1,7 @@
 // The forge a checkout pushes to, read from its remote URL: a GitHub repository on github.com.
+import { ForgeError } from "../adapters/forge/index.ts";
 import { GitError, type GitRunner } from "../core/git.ts";
-import { StoreError } from "../store/types.ts";
+import { ReasonedStoreError, StoreError } from "../store/types.ts";
 
 export interface RemoteForge {
   readonly provider: "github";
@@ -22,6 +23,20 @@ function addressOf(url: string): { host: string; path: string } | null {
     return { host, path: parsed.pathname };
   }
   return scp === null ? null : { host: scp[1]!, path: scp[2]! };
+}
+
+/** The refusal for a request to the forge that failed; another ERROR stays as it is. */
+export function forgeFailed(error: unknown): unknown {
+  if (!(error instanceof ForgeError)) {
+    return error;
+  }
+  return error.code === "forge-request-failed"
+    ? new ReasonedStoreError(
+        error.code,
+        "the forge could not be read; check that gh is logged in (gh auth status) and can " +
+          "read the repository, then retry",
+      )
+    : new StoreError(error.code);
 }
 
 /** `HOST/PATH` of a remote or web URL, the same for each form of one repository; null for a local path. */

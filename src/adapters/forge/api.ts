@@ -7,21 +7,24 @@ import { ForgeError, type ForgeRunner } from "./types.ts";
 export type Api = (endpoint: string) => unknown;
 
 /** Stderr and failed stdout may contain credentials from a provider's debug mode. */
-export const runForge: ForgeRunner = (command, args) => {
-  const result = spawnSync(command, args, {
-    encoding: "utf8",
-    maxBuffer: 4 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "ignore"],
-    timeout: 30_000,
-  });
-  if (result.error !== undefined && "code" in result.error && result.error.code === "ENOENT") {
-    throw new ForgeError("forge-cli-unavailable");
-  }
-  if (result.error !== undefined || result.status !== 0) {
-    throw new ForgeError("forge-request-failed");
-  }
-  return result.stdout;
-};
+export const forgeRunner =
+  (env: NodeJS.ProcessEnv): ForgeRunner =>
+  (command, args) => {
+    const result = spawnSync(command, args, {
+      encoding: "utf8",
+      env,
+      maxBuffer: 4 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 30_000,
+    });
+    if (result.error !== undefined && "code" in result.error && result.error.code === "ENOENT") {
+      throw new ForgeError("forge-cli-unavailable");
+    }
+    if (result.error !== undefined || result.status !== 0) {
+      throw new ForgeError("forge-request-failed");
+    }
+    return result.stdout;
+  };
 
 export function cliApi(command: "gh", hostname: string, run: ForgeRunner): Api {
   return (endpoint) => {

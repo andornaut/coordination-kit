@@ -133,7 +133,7 @@ it("does not print a removal command when the second worktree listing fails", ()
     }
     throw new Error(`unexpected Git args: ${args.join(" ")}`);
   };
-  expect(() => removalCommand(git, { checkout }, id)).toThrow(
+  expect(() => removalCommand(git, { checkout }, id, "-d")).toThrow(
     expect.objectContaining({ code: "project-git-failed", reason: failure.message }),
   );
 });

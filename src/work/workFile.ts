@@ -16,6 +16,8 @@ interface WorkFileContent {
   readonly approved?: string;
   /** Whether the item needs an approved plan before it is built. */
   readonly plan: boolean;
+  /** Whether the item reaches the default branch only through a pull request. */
+  readonly pr: boolean;
   /** Whether the item needs a passing review before it closes. */
   readonly review: boolean;
 }
@@ -36,6 +38,7 @@ export function workFile(project: Project, content: WorkFileContent): string {
     `status: ${content.status}`,
     ...(content.approved === undefined ? [] : [`approved: ${scalar(content.approved)}`]),
     ...(content.plan ? ["plan: required"] : []),
+    ...(content.pr ? ["pr: required"] : []),
     ...(content.review ? ["review: required"] : []),
     ...(project.roles.length > 1 ? [`role: ${splitAddress(content.owner).role!}`] : []),
     "---",

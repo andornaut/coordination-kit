@@ -17,6 +17,7 @@ import type { SessionRecord } from "../registry/schema.ts";
 import { isLead, sessionsAt, withOneOffs } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { collectStatus, selectedRoles, type StatusReport } from "../status/collect.ts";
+import { withPullRequests } from "../status/pullRequests.ts";
 import { statusSessions } from "../status/sessions.ts";
 import { verbFamily } from "./args.ts";
 import { coordinationOf } from "./launch/coordination.ts";
@@ -149,7 +150,8 @@ export function statusCommand(system: SystemPorts = {}): Handler {
         ),
         serviceProblems(records),
       ]);
-      const collected = collectStatus(localGit(io.env), layout, addresses, {
+      const git = localGit(io.env);
+      const report = collectStatus(git, layout, addresses, {
         deliveries: seen.deliveries,
         problems: [
           ...lostState(layout),
@@ -174,6 +176,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
         ),
         warnings: [...checks.problems.filter(noCodexServer), ...checks.warnings],
       });
+      const collected = await withPullRequests(io.env, git, layout, report);
       return {
         ...collected,
         changing: seen.changing,

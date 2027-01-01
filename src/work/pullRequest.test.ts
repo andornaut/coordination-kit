@@ -1,0 +1,451 @@
+// Items that reach the default branch through a pull request, with a real Git history for each way to
+// merge and a stand-in `gh` that answers from a list of pull requests.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import type { SessionInput } from "../registry/testRegistry.ts";
+import { Store } from "../store/db.ts";
+import { messageWithBody } from "../store/messages/messages.ts";
+import { runCli } from "../testCli.ts";
+import { workStart } from "./live.ts";
+import {
+  commit,
+  configureKit,
+  git,
+  IDS,
+  itemOf,
+  KIT,
+  live,
+  liveFixture,
+  workFile,
+} from "./testLive.ts";
+
+const ID = "sk-0002";
+const WORK = `${KIT}:${ID}`;
+const FILE = `docs/work/${ID}.md`;
+const URL = "https://github.com/owners/sample-kit.git";
+const REPO = "--repo owners/sample-kit";
+
+/** A pull request as GitHub gives it, and the commits that it says it has. */
+interface Pull {
+  readonly number: number;
+  readonly state: "CLOSED" | "MERGED" | "OPEN";
+  readonly isDraft: boolean;
+  readonly reviewDecision: string | null;
+  readonly isCrossRepository: boolean;
+  readonly baseRefName: string;
+  readonly headRefName: string;
+  readonly headRefOid: string;
+  readonly mergeCommit: { readonly oid: string } | null;
+  readonly commits: readonly string[];
+}
+
+const pull = (fields: Partial<Pull> = {}): Pull => ({
+  baseRefName: "main",
+  commits: [],
+  headRefName: ID,
+  headRefOid: "a".repeat(40),
+  isCrossRepository: false,
+  isDraft: false,
+  mergeCommit: null,
+  number: 42,
+  reviewDecision: "REVIEW_REQUIRED",
+  state: "OPEN",
+  ...fields,
+});
+
+/** `gh` and `claude` that answer from the files next to them. */
+const GH = `
+const { calls, pulls } = JSON.parse(fs.readFileSync(state, "utf8"));
+fs.writeFileSync(state, JSON.stringify({ calls: [...calls, args], pulls }));
+if (pulls === null) process.exit(1);
+const asked = args.at(-1);
+const nodes = (keep) => ({ nodes: pulls.filter(keep).sort((a, b) => b.number - a.number) });
+const sha = /commits\\/(\\w+)/u.exec(asked)?.[1];
+if (sha !== undefined) {
+  const run = { conclusion: "success", head_sha: sha, id: 1, name: "build", status: "completed" };
+  console.log(JSON.stringify(
+    asked.includes("check-runs") ? { check_runs: [run] } : { sha, statuses: [] }));
+} else {
+  const repository = {};
+  const heads = /(b\\d+): pullRequests\\(headRefName: "([^"]*)", baseRefName: "([^"]*)"/gu;
+  for (const [, alias, head, base] of asked.matchAll(heads)) {
+    repository[alias] = nodes((p) => p.headRefName === head && p.baseRefName === base);
+  }
+  const oid = /object\\(oid: "(\\w+)"/u.exec(asked)?.[1];
+  repository.object = { associatedPullRequests: nodes((p) => p.commits.includes(oid)) };
+  console.log(JSON.stringify({ data: { repository } }));
+}
+`;
+const CLAUDE = `
+fs.writeFileSync(state + ".prompt", fs.readFileSync(0, "utf8"));
+console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "",
+  structured_output: { findings: [], verdict: "pass" } }));
+`;
+
+/** The kit with item sk-0001 on main, and a remote that Git takes for the one at URL. */
+function setup(settings: object = {}, sessions: SessionInput[] = []) {
+  const fixture = liveFixture(
+    { kit: { "sk-0001": workFile("sk-0001", "On main", "approved") } },
+    (all) => all.push(...sessions),
+  );
+  const { base, kit } = fixture;
+  configureKit(fixture.root, { review: { harness: "claude" }, ...settings });
+  const remote = join(base, "remote.git");
+  git(base, "init", "-q", "--bare", "-b", "main", remote);
+  git(kit, "remote", "add", "origin", URL);
+  git(kit, "config", `url.${remote}.insteadOf`, URL);
+  git(kit, "push", "-q", "origin", "main");
+  git(kit, "remote", "set-head", "origin", "main");
+  const state = join(base, "forge.json");
+  const bin = join(base, "bin");
+  mkdirSync(bin);
+  for (const [name, script] of Object.entries({ claude: CLAUDE, gh: GH })) {
+    const start = `const fs = require("node:fs");\nconst args = process.argv.slice(2);\n`;
+    const text = `#!${process.execPath}\n${start}const state = ${JSON.stringify(state)};\n${script}`;
+    writeFileSync(join(bin, name), text);
+    chmodSync(join(bin, name), 0o755);
+  }
+  /** What GitHub has; null when it cannot be reached. */
+  const forge = (...pulls: (Pull | null)[]) =>
+    writeFileSync(state, JSON.stringify({ calls: [], pulls: pulls[0] === null ? null : pulls }));
+  forge();
+  const env = {
+    CLAUDE_CODE_SESSION_ID: IDS.kit,
+    HOME: "/nonexistent/fixture",
+    PATH: `${bin}${delimiter}${process.env.PATH}`,
+  };
+  const run = (...argv: string[]) => runCli(kit, env, ["--workspace", fixture.root, ...argv]);
+  const json = async (...argv: string[]) => {
+    const { code, err, json } = await run("--format=json", ...argv);
+    expect(code, err).toBe(0);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return json as any;
+  };
+  const tree = join(kit, ".worktrees", ID);
+  return {
+    ...fixture,
+    /** How often GitHub was asked since `forge`. */
+    calls: () => JSON.parse(readFileSync(state, "utf8")).calls.length as number,
+    close: () => run("work", "close", ID),
+    create: (...flags: string[]) =>
+      run(
+        "work",
+        "new",
+        "--title",
+        "It's new",
+        "--scope",
+        "Do it.",
+        "--approved",
+        "user",
+        ...flags,
+      ),
+    forge,
+    json,
+    prompt: () => readFileSync(`${state}.prompt`, "utf8"),
+    pull: () => git(kit, "pull", "-q", "--ff-only", "origin", "main"),
+    push: () => git(tree, "push", "-q", "-u", "origin", ID),
+    remote,
+    run,
+    /** Set the status of the item on its branch and push it. */
+    set: (status: string) => {
+      const text = readFileSync(join(tree, FILE), "utf8").replace(
+        /^status: .*/mu,
+        `status: ${status}`,
+      );
+      const sha = commit(tree, `Set ${status}`, { [FILE]: text });
+      git(tree, "push", "-q", "-u", "origin", ID);
+      return sha;
+    },
+    tree,
+  };
+}
+
+/** The item with its work file committed on its branch, pushed, and taken. */
+async function started(...flags: string[]) {
+  const at = setup();
+  expect((await at.create("--pr", ...flags)).code).toBe(0);
+  commit(at.tree, "Add the item", {});
+  at.push();
+  expect((await at.run("work", "take", ID)).code).toBe(0);
+  return at;
+}
+
+/** Merge the branch into the default branch of the remote as GitHub does, and return the pull request. */
+function mergeBy(at: Awaited<ReturnType<typeof started>>, how: string): Pull {
+  const hub = join(at.base, `hub-${how}`);
+  git(at.base, "clone", "-q", at.remote, hub);
+  const head = git(hub, "rev-parse", `origin/${ID}`);
+  const own = git(hub, "rev-list", `origin/main..origin/${ID}`).split("\n");
+  const before = commit(hub, "Another change", { "other.txt": "x\n" });
+  if (how === "merge") {
+    git(hub, "merge", "-q", "--no-ff", "-m", "Merged", `origin/${ID}`);
+  } else if (how === "squash") {
+    git(hub, "merge", "-q", "--squash", `origin/${ID}`);
+    commit(hub, "Squashed", {});
+  } else {
+    git(hub, "cherry-pick", `origin/main..origin/${ID}`);
+  }
+  git(hub, "push", "-q", "origin", "HEAD:main");
+  const made = git(hub, "rev-list", `${before}..HEAD`).split("\n");
+  return pull({
+    commits: [...new Set([...own, ...made])],
+    headRefOid: head,
+    mergeCommit: { oid: made[0]! },
+    state: "MERGED",
+  });
+}
+
+describe("work new --pr", () => {
+  it("writes the work file in a new worktree on the item's branch, and commits nothing", async () => {
+    const at = setup();
+    const { out } = await at.create("--pr");
+    expect(out).toContain(`to ${join(at.tree, FILE)}\n`);
+    expect(out).toContain(`commit the file on branch ${ID}, then work take ${WORK}`);
+    expect(readFileSync(join(at.tree, FILE), "utf8")).toContain("\npr: required\n");
+    expect(git(at.tree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(ID);
+    expect(git(at.tree, "rev-parse", "HEAD")).toBe(git(at.kit, "rev-parse", "main"));
+    expect(existsSync(join(at.kit, FILE))).toBe(false);
+    // The branch alone says that the ID is taken.
+    expect((await at.create("--pr")).out).toContain("sk-0003");
+  });
+
+  it("is what a project can ask for of each item", async () => {
+    const at = setup({ pr: { required: true } });
+    expect((await at.create()).out).toContain(join(at.tree, FILE));
+    expect(readFileSync(join(at.tree, FILE), "utf8")).toContain("\npr: required\n");
+  });
+
+  it("refuses without a GitHub remote and writes nothing", async () => {
+    const at = setup();
+    git(at.kit, "remote", "set-url", "origin", at.remote);
+    expect((await at.create("--pr")).err).toContain("(project-forge-unconfigured)");
+    git(at.kit, "checkout", "-q", "-b", "sk-0004");
+    const file = workFile("sk-0004", "By hand", "approved", { pr: "required" });
+    commit(at.kit, "By hand", { "docs/work/sk-0004.md": file });
+    git(at.kit, "checkout", "-q", "main");
+    expect((await at.run("work", "take", "sk-0004")).err).toContain("(project-forge-unconfigured)");
+    expect((await at.json("work", "show", "sk-0004")).record).toBeNull();
+    git(at.kit, "remote", "remove", "origin");
+    expect((await at.create("--pr")).err).toContain("(project-forge-unconfigured)");
+    expect(existsSync(at.tree)).toBe(false);
+  });
+});
+
+describe("an item that needs a pull request", () => {
+  it("prints how to open the draft first, then the plan and the work, and how to land it", async () => {
+    const at = setup();
+    await at.create("--pr", "--plan");
+    commit(at.tree, "Add the item", {});
+    const push = `git -C ${at.kit} push -u origin ${ID}`;
+    const create =
+      `gh pr create --draft ${REPO} --base main --head ${ID} ` +
+      `--title '${ID}: It'\\''s new' --body 'Work file: ${FILE}'`;
+    const first = await at.json("work", "take", ID);
+    expect(first).toMatchObject({
+      next: push,
+      pr: { base: "main", open: [push, create], ready: `gh pr ready ${ID} ${REPO}` },
+    });
+    const text = (await at.run("work", "take", ID)).out;
+    expect(text).toContain(
+      `1. Run \`${push}\`.\n2. Run \`${create}\`.\n3. Run \`work take ${WORK}\``,
+    );
+    expect(text).not.toContain("approved plan");
+    at.push();
+    const second = (await at.run("work", "take", ID)).out;
+    expect(second).toContain(`Unless the branch has a pull request, run \`${create}\``);
+    expect(second).toContain(`of ${FILE}, after Scope. Commit only that file, on branch ${ID}.`);
+    commit(at.tree, "Approve", {
+      [FILE]: readFileSync(join(at.tree, FILE), "utf8")
+        .replace("plan: required", "plan: approved (user, 2026-11-01)")
+        .replace(/<!-- Describe the approach.*-->/u, "Do it."),
+    });
+    expect((await at.run("work", "take", ID)).out).toContain(
+      `commit status: done in ${FILE} on branch ${ID}, push it, run gh pr ready ${ID} ${REPO}, wait ` +
+        `until a person merged the pull request, pull branch main, then work close ${WORK}`,
+    );
+    expect(at.calls()).toBe(0);
+  });
+
+  it.each([false, true])(
+    "tells a one-off session the same, with the branch pushed: %s",
+    async (pushed) => {
+      const conversation = "00000000-0000-4000-8000-0000000000b1";
+      const at = setup({}, [{ address: `${KIT}/${ID}`, conversation }]);
+      await at.create("--pr");
+      commit(at.tree, "Add the item", {});
+      if (pushed) {
+        at.push();
+      }
+      const context = live(at, IDS.kit);
+      const input = { harness: "claude" as const, pulled: null, reassign: true };
+      const { id } = await workStart(context, itemOf(context, KIT, ID), input);
+      const store = Store.forLayout(context, context.layout);
+      const { body } = messageWithBody(store, id);
+      store.close();
+      expect(body).toMatch(
+        pushed
+          ? /2\. Unless the branch has a pull request, run `gh pr create [^]*3\. Run `.* work close /u
+          : /2\. Run `git .* push -u origin sk-0002`\.\n3\. Run `gh pr create .*\n4\. Run `.* work take /u,
+      );
+      expect(body).toContain("Before that command, commit status: done in");
+    },
+  );
+
+  it("asks for the first commit when its work file is on the default branch", async () => {
+    const at = setup({ pr: { required: true } });
+    expect((await at.json("work", "take", "sk-0001")).next).toContain("worktree add -b sk-0001");
+    git(at.kit, "worktree", "add", "-q", "-b", "sk-0001", join(at.kit, ".worktrees/sk-0001"));
+    expect((await at.run("work", "take", "sk-0001")).out).toContain(
+      `commit the first change on branch sk-0001, then work take ${KIT}:sk-0001`,
+    );
+  });
+
+  it("gives the reviewer what changed in the work file since the commit that added it", async () => {
+    const at = await started("--review");
+    commit(at.tree, "Change", {
+      [FILE]: readFileSync(join(at.tree, FILE), "utf8").replace("Do it.", "Do less."),
+      "change.txt": "new\n",
+    });
+    const { code, err, out } = await at.run("work", "review", ID);
+    expect(code, err).toBe(0);
+    expect(out).toContain(`on branch ${ID}, push it, run gh pr ready ${ID}`);
+    expect(at.prompt()).toContain("-Do it.\n+Do less.\n");
+    expect(at.prompt()).toContain("is a blocking finding");
+  });
+
+  it.each(["merge", "squash", "rebase"])(
+    "closes once a %s brought it to the default branch, with its review",
+    async (how) => {
+      const at = await started("--review");
+      const change = commit(at.tree, "Change", { "change.txt": "new\n" });
+      expect((await at.run("work", "review", ID)).code).toBe(0);
+      const done = at.set("done");
+      const merged = mergeBy(at, how);
+      at.forge(merged);
+      expect((await at.close()).err).toContain(
+        "pull request #42 is merged, and branch main here lacks it; pull main, then retry (work-not-done)",
+      );
+      at.pull();
+      const closed = await at.json("work", "close", ID);
+      expect(closed.record).toMatchObject({ finishedStatus: "done" });
+      expect(closed.next).toContain(`branch -D ${ID}`);
+      expect([change, done]).not.toContain(closed.record.commit);
+      // A closed item asks GitHub nothing.
+      at.forge(null);
+      expect((await at.json("work", "show", ID)).pr).toBeNull();
+    },
+  );
+
+  it("does not close before the merge, and says what its pull request waits for", async () => {
+    const at = await started();
+    at.set("done");
+    const reason = async (...pulls: (Pull | null)[]) => {
+      at.forge(...pulls);
+      return (await at.close()).err;
+    };
+    expect(await reason()).toContain(`branch ${ID} has no pull request into main`);
+    expect(await reason(pull({ isDraft: true }))).toContain("#42 is a draft");
+    expect(await reason(pull())).toContain("#42 is not merged yet");
+    expect(await reason(pull({ state: "CLOSED" }))).toContain("#42 was closed without a merge");
+    expect(await reason(null)).toContain("forge-request-failed");
+    expect((await at.json("work", "show", ID)).record.state).toBe("started");
+  });
+
+  it("does not close after a push of its work file to the default branch", async () => {
+    const at = await started();
+    const done = at.set("done");
+    git(at.kit, "merge", "-q", "--ff-only", ID);
+    at.forge(pull({ commits: [done] }));
+    expect((await at.close()).err).toContain("(work-not-pushed)");
+    git(at.kit, "push", "-q", "origin", "main");
+    expect((await at.close()).err).toContain("(pull-request-required)");
+    // Neither another branch's pull request nor one from a fork brought it as this item's.
+    at.forge(
+      pull({ commits: [done], headRefName: "topic", state: "MERGED" }),
+      pull({ commits: [done], isCrossRepository: true, number: 43, state: "MERGED" }),
+    );
+    expect((await at.close()).err).toContain("(pull-request-required)");
+    at.forge(null);
+    expect((await at.close()).err).toContain("forge-request-failed");
+  });
+
+  it("closes as cancelled from its branch, and deletes only what the remote has", async () => {
+    const at = await started();
+    at.set("cancelled");
+    commit(at.tree, "Not pushed", {});
+    at.forge(null);
+    const closed = await at.json("work", "close", ID);
+    expect(closed).toMatchObject({ next: null, record: { finishedStatus: "cancelled" } });
+    at.push();
+    expect((await at.json("work", "close", ID)).next).toContain(`branch -D ${ID}`);
+    expect(at.calls()).toBe(0);
+  });
+});
+
+describe("the pull requests in status", () => {
+  const shown = async (at: Awaited<ReturnType<typeof started>>, ...pulls: (Pull | null)[]) => {
+    at.forge(...pulls);
+    const { items } = (await at.json("status", KIT)).work[0];
+    return items.find(({ id }: { id: string }) => id === ID).pr;
+  };
+
+  it("come from one request, and from none without an item that needs one", async () => {
+    const at = await started();
+    await at.create("--pr");
+    commit(join(at.kit, ".worktrees/sk-0003"), "Add another", {});
+    expect(await shown(at, pull({ isDraft: true }))).toEqual({ number: 42, state: "draft" });
+    expect(at.calls()).toBe(1);
+    const { out } = await at.run("status", KIT);
+    expect(out).toContain(`Item ${WORK} (in-progress, PR #42 is a draft, `);
+    expect(out).toContain("(approved, needs a PR)");
+    at.forge();
+    expect((await at.run("work", "list")).out).toContain("needs a PR");
+    expect(at.calls()).toBe(0);
+    const without = setup();
+    await without.json("status");
+    expect(without.calls()).toBe(0);
+  });
+
+  it("show the open one, else the merged one, else the newest, into the default branch only", async () => {
+    const at = await started();
+    const closed = pull({ number: 9, state: "CLOSED" });
+    const merged = pull({ number: 5, state: "MERGED" });
+    const other = [
+      pull({ baseRefName: "release", number: 50 }),
+      pull({ isCrossRepository: true, number: 51 }),
+    ];
+    const open = pull({ number: 3, reviewDecision: "CHANGES_REQUESTED" });
+    expect(await shown(at, closed, merged, open, ...other)).toEqual({
+      number: 3,
+      state: "changes-requested",
+    });
+    expect(await shown(at, closed, merged, ...other)).toEqual({ number: 5, state: "merged" });
+    expect(await shown(at, closed, pull({ number: 8, state: "CLOSED" }))).toEqual({
+      number: 9,
+      state: "closed",
+    });
+    expect(await shown(at, pull({ reviewDecision: "APPROVED" }))).toMatchObject({
+      state: "approved",
+    });
+    expect(await shown(at, pull({ reviewDecision: null }))).toMatchObject({
+      state: "waits-for-review",
+    });
+    expect(await shown(at, ...other)).toEqual({ number: null, state: "none" });
+  });
+
+  it("are unknown, with a warning and the rest complete, when GitHub cannot be read", async () => {
+    const at = await started();
+    expect(await shown(at, null)).toEqual({ number: null, state: "unknown" });
+    const { code, out } = await at.run("status", KIT);
+    expect(code).toBe(0);
+    expect(out).toContain("PR unknown");
+    expect(out).toContain("forge-request-failed");
+    writeFileSync(join(at.base, "bin/gh"), "#!/nonexistent/interpreter\n");
+    expect((await at.json("status", KIT)).warnings).toContainEqual(
+      expect.objectContaining({ code: "forge-cli-unavailable", subject: KIT }),
+    );
+  });
+});

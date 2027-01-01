@@ -59,7 +59,7 @@ function readBranches(
 }
 
 /** Whether the commit of the ref `ref` contains that of `other`; not when Git cannot tell. */
-function contains(git: GitRunner, checkout: string, ref: string, other: string): boolean {
+export function contains(git: GitRunner, checkout: string, ref: string, other: string): boolean {
   try {
     git(checkout, ["merge-base", "--is-ancestor", other, ref]);
     return true;

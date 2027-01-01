@@ -87,6 +87,24 @@ function failedPush({ delivery }: ProjectWork): string[] {
   return failed === "" ? [] : [`    Last push ${pushed?.slice(0, 12)}: ${failed}`];
 }
 
+/** What the pull request that an item needs waits for, or null for an item that needs none. */
+function pullRequestFact(pr: NonNullable<ProjectWork["items"]>[number]["pr"]): string | null {
+  if (pr === null) {
+    return null;
+  }
+  const facts = {
+    approved: "approved",
+    "changes-requested": "has changes requested",
+    closed: "closed",
+    draft: "is a draft",
+    merged: "merged",
+    none: "needs a PR",
+    unknown: "PR unknown",
+    "waits-for-review": "waits for review",
+  };
+  return `${pr.number === null ? "" : `PR #${pr.number} `}${facts[pr.state]}`;
+}
+
 /** The work of a project, which says so when there is nothing or when it is unknown. */
 function workLines(work: ProjectWork, find: SessionLookup): string[] {
   const { branches, delivery, items, notLive, project, shipsNext } = work;
@@ -119,12 +137,13 @@ function workLines(work: ProjectWork, find: SessionLookup): string[] {
       ),
     ),
     ...(items === null ? ["    Items: unknown"] : []),
-    ...(items ?? []).map(({ blocked, id, milestone, plan, review, session, title }) => {
+    ...(items ?? []).map(({ blocked, id, milestone, plan, pr, review, session, title }) => {
       const facts = words(
         milestone ?? "progress unknown",
         blocked === true && "blocked",
         planFact(plan),
         reviewFact(review),
+        pullRequestFact(pr),
         session !== null && shownSession(find, session),
       );
       return `    Item ${itemName(project, id)} (${facts})${title === null ? "" : `: ${oneLine(title)}`}`;

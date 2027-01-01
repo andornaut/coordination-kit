@@ -204,8 +204,13 @@ export function doneCommit(git: GitRunner, project: Project, path: string): stri
   return sha;
 }
 
-/** Refuse a released commit that the remote-tracking branch, when there is a remote, lacks. */
-export function requirePushed(git: GitRunner, project: Project, sha: string): void {
+/** Refuse, for `reason`, a released commit that the remote-tracking branch, when there is a remote, lacks. */
+export function requirePushed(
+  git: GitRunner,
+  project: Project,
+  sha: string,
+  reason = "push the default branch, then retry",
+): void {
   const checkout = projectCheckout(project);
   const remote = project.remote ?? (project.remotes.length === 0 ? null : projectRemote(project));
   if (remote !== null) {
@@ -221,7 +226,7 @@ export function requirePushed(git: GitRunner, project: Project, sha: string): vo
         throw error;
       }
       if (error instanceof GitError && error.status === 1) {
-        throw new ReasonedStoreError("work-not-pushed", "push the default branch, then retry");
+        throw new ReasonedStoreError("work-not-pushed", reason);
       }
       throw projectGitFailed(error);
     }

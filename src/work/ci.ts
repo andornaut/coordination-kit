@@ -4,10 +4,10 @@
 // an earlier one, and a later commit may repair what failed. So a commit that did not pass takes the
 // reading of the first later commit that did or still runs. A project whose remote names no GitHub
 // repository has no CI to wait for.
-import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
-import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import { createForge, type ForgeCi, ForgeError, forgeRunner } from "../adapters/forge/index.ts";
+import { StoreError } from "../store/types.ts";
 import type { CiClock, WorkContext } from "./context.ts";
-import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
+import { forgeFailed, type RemoteForge, remoteForge } from "./forgeRemote.ts";
 import { type Project, projectCheckout, projectGitFailed, projectRemote } from "./projects.ts";
 
 export type { CiClock } from "./context.ts";
@@ -176,7 +176,7 @@ export async function defaultBranchCi(
     }
     throw projectGitFailed(error);
   }
-  const forge = createForge(found);
+  const forge = createForge(found, forgeRunner(context.env));
   const later = laterCommits(context, project, sha);
   try {
     return await waitForCi(
@@ -185,15 +185,6 @@ export async function defaultBranchCi(
       ciReader((commit) => forge.readCi(commit), sha, later),
     );
   } catch (error) {
-    if (error instanceof ForgeError) {
-      throw error.code === "forge-request-failed"
-        ? new ReasonedStoreError(
-            error.code,
-            "the forge could not be read; check that gh is logged in (gh auth status) and can " +
-              "read the repository, then retry",
-          )
-        : new StoreError(error.code);
-    }
-    throw error;
+    throw forgeFailed(error);
   }
 }

@@ -12,7 +12,7 @@ import type { WorkRecord } from "../store/work-records/work.ts";
 import { type CommittedWorkFile, parseWorkFile, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
 import { itemWorkFiles, unreadableBranch } from "../work/itemFiles.ts";
-import { planOf } from "../work/needs.ts";
+import { needs, planOf } from "../work/needs.ts";
 import { defaultBranchRef, listProjects, type Project, projectNamed } from "../work/projects.ts";
 import { type ReviewState, reviewState } from "../work/review.ts";
 import { fieldIds, type FrontMatterValue, type PlanState } from "../workfiles/files.ts";
@@ -65,6 +65,8 @@ export interface InventoryItem {
   readonly plan: PlanState | null;
   /** The state of the review that an open item needs; null when it needs none or the store is unavailable. */
   readonly review: ReviewState | null;
+  /** Whether the open item needs a pull request, else null. */
+  readonly pr: "required" | null;
   /** When the store recorded the item's close; null while open or closed only in its work file. */
   readonly closedAt: string | null;
   /** The released commit `work close` recorded; null otherwise. */
@@ -141,6 +143,7 @@ function inventoryItem(
     milestone: state,
     owner: work.owner ?? record?.owner ?? null,
     plan: null,
+    pr: null,
     project,
     review: null,
     started: record?.startedAt != null,
@@ -238,6 +241,7 @@ function projectItems(
     return {
       ...item,
       plan: planOf(layout, { file, project }, record),
+      pr: needs(layout, { file, project }, record, "pr") ? "required" : null,
       review,
     };
   });

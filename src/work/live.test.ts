@@ -934,6 +934,7 @@ describe("work commands", () => {
       milestone: "in-progress",
       owner: KIT,
       plan: null,
+      pr: null,
       review: null,
       started: true,
       startedBy: null,

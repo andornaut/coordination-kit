@@ -1,4 +1,4 @@
-import { cliApi, isSha, runForge } from "./api.ts";
+import { cliApi, isSha } from "./api.ts";
 import { githubRuns } from "./github.ts";
 import {
   type CheckObservation,
@@ -8,12 +8,13 @@ import {
   ForgeError,
   type ForgeRunner,
   type ForgeTarget,
+  HOST,
 } from "./types.ts";
 
+export { forgeRunner } from "./api.ts";
+export { branchPullRequests, mergedPullRequest, type PullRequest } from "./pullRequests.ts";
 export type { ForgeCi, ForgeRunner } from "./types.ts";
 export { ForgeError } from "./types.ts";
-
-const HOST = "github.com";
 
 function validTarget({ repository }: ForgeTarget): boolean {
   const parts = repository.split("/");
@@ -41,7 +42,7 @@ function ciOf(sha: string, observations: readonly CheckObservation[]): ForgeCi {
   return { runs, sha, state };
 }
 
-export function createForge(target: ForgeTarget, run: ForgeRunner = runForge): ForgeAdapter {
+export function createForge(target: ForgeTarget, run: ForgeRunner): ForgeAdapter {
   if (!validTarget(target)) {
     throw new ForgeError("forge-target-invalid");
   }

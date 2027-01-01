@@ -100,12 +100,14 @@ export function itemWorktree(
 
 /**
  * The command that removes the worktree and branch of item `id`, or null without a branch or while
- * the primary checkout is on it. Git refuses it for uncommitted changes and an unmerged branch.
+ * the primary checkout is on it. Git refuses it for uncommitted changes, and
+ * with `-d` for an unmerged branch.
  */
 export function removalCommand(
   git: GitRunner,
   project: Pick<Project, "checkout">,
   id: string,
+  option: "-D" | "-d",
 ): string | null {
   const { branch, worktree } = itemWorktree(git, project, id);
   const checkout = project.checkout!;
@@ -118,6 +120,6 @@ export function removalCommand(
     ...(worktree === null ? [] : [`${at} worktree remove ${shellWord(worktree.path)}`]),
     // Git refuses to delete a branch while it lists a worktree of it whose folder is gone.
     ...(worktree === null && listed ? [`${at} worktree prune`] : []),
-    `${at} branch -d ${branch}`,
+    `${at} branch ${option} ${branch}`,
   ].join(" && ");
 }
