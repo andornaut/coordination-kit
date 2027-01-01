@@ -1,6 +1,15 @@
 // Items that reach the default branch through a pull request, with a real Git history for each way to
 // merge and a stand-in `gh` that answers from a list of pull requests.
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -702,7 +711,12 @@ describe("the pull requests in status", () => {
     expect(code).toBe(0);
     expect(out).toContain("PR unknown");
     expect(out).toContain("forge-request-failed");
-    writeFileSync(join(at.base, "bin/gh"), "#!/nonexistent/interpreter\n");
+    // A PATH with Git alone, because the machine can have a real gh.
+    const alone = join(at.base, "git-alone");
+    mkdirSync(alone);
+    const found = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    symlinkSync(found, join(alone, "git"));
+    at.env.PATH = alone;
     expect((await at.json("status", KIT)).warnings).toContainEqual(
       expect.objectContaining({ code: "forge-cli-unavailable", subject: KIT }),
     );
