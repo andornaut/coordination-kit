@@ -153,6 +153,8 @@ remove roles, join and remove sessions of other roles and assign the work of eve
 `coordinator` names it. Without the key it is the project at `"."`. With neither, or with several projects at `"."`, only
 the operator administers the workspace, and [check](commands.md#check) warns with `coordinator-missing`.
 
+Any registered session of the workspace may [add a project](commands.md#project-add) that no other workspace has.
+
 A workspace's folder need not be a project: set `coordinator` to another project, then remove the one at `"."` with
 [project remove](commands.md#project-remove).
 [project rename](commands.md#project-rename-and-role-rename) changes the key with the ID. `project remove` refuses the
@@ -366,9 +368,9 @@ and after 5 minutes gives the same warning.
 
 Codex's own question about an update is always off in the kit's sessions, because it would block them.
 
-`searchPath` lists absolute folders in which the kit looks for the harnesses and its other commands, such as `tmux` and
-`gh`. It looks there first, then on `PATH`, then in `~/.local/bin`, the folder of the running Node, `/usr/local/bin` and
-on macOS `/opt/homebrew/bin`. Set it only for a harness that is in none of these. The programs that the kit starts
+`searchPath` lists absolute folders, without a colon in their paths, in which the kit looks for the harnesses and its other commands, such as `tmux` and
+`gh`. It looks there first, then on `PATH`, then in `~/.local/bin`, the folder of the running Node, on macOS
+`/opt/homebrew/bin`, and `/usr/local/bin`. Set it only for a harness that is in none of these. The programs that the kit starts
 inherit the same `PATH`. A launcher script in place of a harness must end with `exec`, because the kit sends keys only to
 a pane whose foreground program is the harness.
 
@@ -417,22 +419,22 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 - `.worktrees/<work-id>/` at each project's checkout root, an item's worker worktree. [init](commands.md#init)
   adds `/.worktrees/` to the `.git/info/exclude` of each checkout.
 
-| Location                                                     | Git     | Content                                                                              |
-| ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------ |
-| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | The configuration, and the kit pin unless `kit` is `"path"`.                         |
-| `<project path>/docs/work/`                                  | Tracked | Work files and decision lines.                                                       |
-| `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                            |
-| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                         |
-| `wake/`                                                      | Ignored | [Wake files](messages.md#wake-files) and channel status files.                       |
-| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.               |
-| `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                                     |
-| `launch/`                                                    | Ignored | Startup instructions, launch files and the output of detached commands.              |
-| `project-move.json`                                          | Ignored | The plan of a [project move](commands.md#projects-of-another-workspace) in progress. |
-| `moved/`                                                     | Ignored | The configuration of a workspace whose projects all moved, to read its history.      |
-| `workspace-move.json`                                        | Ignored | The plan of a [workspace move](commands.md#workspace-move), in the old root.         |
-| `workspace-arriving.json`, `arriving/`                       | Ignored | In the new root, the old one and the copy of its state, until that move ends.        |
-| `retired-*/`                                                 | Ignored | The state and configuration of a workspace that moved to another folder.             |
-| `artifacts/`                                                 | Ignored | Evidence files work may cite; Coordination Kit neither writes nor reads them.        |
+| Location                                                     | Git     | Content                                                                                   |
+| ------------------------------------------------------------ | ------- | ----------------------------------------------------------------------------------------- |
+| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | The configuration, and the kit pin unless `kit` is `"path"`.                              |
+| `<project path>/docs/work/`                                  | Tracked | Work files and decision lines.                                                            |
+| `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                                 |
+| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                              |
+| `wake/`                                                      | Ignored | [Wake files](messages.md#wake-files) and [connection files](messages.md#connection-file). |
+| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.                    |
+| `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                                          |
+| `launch/`                                                    | Ignored | Startup instructions, launch files and the output of detached commands.                   |
+| `project-move.json`                                          | Ignored | The plan of a [project move](commands.md#projects-of-another-workspace) in progress.      |
+| `moved/`                                                     | Ignored | The configuration of a workspace whose projects all moved, to read its history.           |
+| `workspace-move.json`                                        | Ignored | The plan of a [workspace move](commands.md#workspace-move), in the old root.              |
+| `workspace-arriving.json`, `arriving/`                       | Ignored | In the new root, the old one and the copy of its state, until that move ends.             |
+| `retired-*/`                                                 | Ignored | The state and configuration of a workspace that moved to another folder.                  |
+| `artifacts/`                                                 | Ignored | Evidence files work may cite; Coordination Kit neither writes nor reads them.             |
 
 ```text
 workspace/

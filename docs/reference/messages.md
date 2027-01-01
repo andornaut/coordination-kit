@@ -192,6 +192,9 @@ coordination-kit question answer "$question_id" --text "$user_reply"
 coordination-kit msg close "$message_id"
 ```
 
+A question can have several lines, but an answer is one line. `--text-file FILE` instead of `--text` reads either
+[from a file](commands.md#text-from-a-file).
+
 An answer wakes each session of the role that has messages offered to it.
 
 ## Wake notices
@@ -265,8 +268,8 @@ run announced wait: it can be the retry of a `session start`.
 
 The first run of a connection announces what waits, once: with the wake file's `seq`, or 0 without a wake file, as when
 the first message came before the session connected. So does the first run after a rename, or after a removal and a join.
-When the senders cannot be read, the wake is announced without them. A broken wake file announces
-nothing; the next wake replaces it.
+When the senders cannot be read, the wake is announced without them. After the first run a broken wake file
+announces nothing; the next wake replaces it.
 
 A run finds the session by its conversation each time, so a later join, a rename and a `/clear` need no new connection. A Claude
 session keeps its launch ID after a `/clear`; the run follows the [clear chain](registry.md#clear-chain), and the
@@ -350,7 +353,7 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
   gives every program of a session `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves
   every root that its sessions are in. A session's root is the nearest folder, at or above the session's
   folder, that holds a `coordination-kit.json` or a
-  [workspace link](configuration.md#one-workspace-per-project) to such a folder. A session without one, or on another machine, is
+  [workspace link](configuration.md#one-workspace-per-project) to such a folder. A linked Git worktree counts as its primary checkout. A session without one, or on another machine, is
   left alone. A root lookup failure skips that session for the moment and is reported once per continuous
   failure. So [`session join`](commands.md#session-join) moves a session that was made by hand, for example with
   Pi Roam's default scratch folder, to its project's folder. It does not move a
@@ -386,13 +389,16 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. The system allows its path at most 107 bytes, on macOS 103.
   A connection sends one JSON line and gets one back,
-  `{"ok": true, ...}` or `{"ok": false, "error"}`. The requests are `create` (`project`, `folder`, `name`, optional
+  `{"ok": true, ...}` or `{"ok": false, "error"}`. The request's `op` is `create` (`project`, `folder`, `name`, optional
   `projectFolder`, `model` and `thinking`; gives `session`), `defaults` (`project`, `folder`, optional `model` and
   `thinking`; sets them in the Session defaults of the workspace's Pi Roam project), `list` (`sessions`; gives each
   `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`, the name null for the last two), `name`
   (`session`, `name`), `move` (`session`, `folder`; from its next turn the session works in `folder`, unless its folder
   is in the same workspace; refused when its folder is in another workspace whose registry has the session), `archive`
-  (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived Pi Roam project with it).
+  (`session`; stops a running turn first), `restore` (`session`; can bring back an archived Pi Roam project with it) or
+  `project` (`project`, `folder`, `from`; gives the Pi Roam project whose folder is `from` the folder `folder` and the
+  name `project`, after a move or rename of the workspace, and answers `found`, whether a project has them now; refused
+  when several have the folder `from`, or when that is another folder and still a workspace).
   `create` reuses the live Pi Roam project of that name below the Pi only when successful lookups of the project's
   folder and `projectFolder` produce matching, non-null real workspace roots, and the project keeps its folder. Null on
   either side never reuses a project. Different roots or confirmed absence follow the new-project path in

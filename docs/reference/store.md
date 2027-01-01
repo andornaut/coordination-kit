@@ -284,12 +284,12 @@ pause stays in the native queue.
 
 ### Questions
 
-- `question open --text TEXT` records a pending question owned by the calling session's role,
+- `question open --text TEXT`, or `--text-file FILE`, records a pending question owned by the calling session's role,
   with its harness and conversation. Without an ID it gets the next `q-<address>-<n>`, with `/` and
   `_` in the address written as `-` (`q-archies-dog-walks-tech-3`). Reopening an ID with the same
   owner, text, work and options is a no-op (`duplicate: true`); any other reuse is
   `id-conflict`.
-- `question answer Q [--work W] --text T` records the user's exact answer in
+- `question answer Q [--work W] --text T`, or `--text-file FILE`, records the user's exact answer in
   `question.answer-recorded` and closes the question. The question's work ID is the default; a
   different one is `work-mismatch`. Repeating the recorded answer is a
   no-op (`duplicate: true`). An answer that another session or the operator records is also sent to the session that asked,
@@ -307,7 +307,7 @@ pause stays in the native queue.
 The owning role, from any of its sessions, or the operator answers or cancels a
 question (`owner-mismatch` otherwise).
 
-A question keeps its line breaks (`text-invalid` when it is too long); its event and row call the text `title`. Up to 8 options
+A question keeps its line breaks (`text-invalid` when it is blank, too long or has a carriage return or NUL); its event and row call the text `title`. Up to 8 options
 take a one-line label each (`options-invalid`). A cancellation reason is one line (`reason-invalid`).
 [Text limits](commands.md#text-limits) has the lengths, which hold for new text only. None may match a secret shape (`body-secret`). Decision text goes into a
 public work file, so it is one line (`text-invalid`) with no secret
@@ -394,8 +394,8 @@ count toward the wake failure streak. There is no native delivery attempt.
 Pi and Pi Roam sessions use the same registry, work and message records. Their
 wakes are [wake files](messages.md#wake-files) that [their connections](messages.md#pi-and-pi-roam)
 to the wake service announce. A Pi session's [connection file](messages.md#connection-file) records the Pi process, which
-proves a `/new` rebind. Its `session.started` event has the key `session.started:rebind:TO`
-and `replaced` set to the conversation it left. The kit reads no Pi or Pi Roam session store.
+proves a `/new` rebind. Its `session.started` event has the key `session.started:rebind:TO`,
+with `:REVISION` of the registry after it when a `/resume` moved the session back, and `replaced` set to the conversation it left. The kit reads no Pi or Pi Roam session store.
 
 ## Work records
 

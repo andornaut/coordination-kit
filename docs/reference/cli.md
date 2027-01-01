@@ -9,11 +9,11 @@ See the [command reference](commands.md) for individual commands and their resul
 2. **Global options:** `--workspace DIR`, `--format text|json` (text by
    default), `-h`/`--help` and `--version`, which prints JSON only with `--format json`.
 3. **[Root](commands.md#root).** `--workspace`, then `COORDINATION_KIT_WORKSPACE`, then the nearest workspace
-   at or above the working directory, else the workspace of the project, message, question or calling session that the
-   command is about. A directory in a linked worktree means
+   at or above the working directory. When none was named, a command about a project, message, question or calling session of
+   another workspace can use that one. A directory in a linked worktree means
    that repository's primary checkout. `init` alone refuses in a linked worktree, with `checkout-not-primary`. The copy
    that the root pins in `node_modules`, or the user's command with [`"kit": "path"`](configuration.md#the-kit-that-runs), runs the command, also when another copy was called. The exceptions are the
-   `service` commands, which belong to no root, and the `init` of a newer copy, which upgrades the root.
+   `service` and `completion` commands and `instructions show setup`, which belong to no root, and the `init` of a newer copy, which upgrades the root.
 4. **Selectors** are positional and take several: `status [ADDRESS...]`, `check [PROJECT...]`. `PROJECT`
    alone means the project's default role where one role is needed and all its roles elsewhere. A
    record reference is `KIND:ID`, or a bare ID when the flag names the kind.
@@ -43,7 +43,8 @@ See the [command reference](commands.md) for individual commands and their resul
 11. **JSON output** is one compact line, camelCase, with `schema` first. A command whose output
     only a program reads has one format.
 12. **Shared flags.** `--reason TEXT`, `--key KEY`, `--harness HARNESS`. Usage shows a repeatable flag as
-    `[--flag VALUE]...`, and help starts with lowercase `usage:`.
+    `[--flag VALUE]...`, and help starts with lowercase `usage:`. An option for a long text has a form that reads
+    [a file](commands.md#text-from-a-file), such as `--text-file FILE` for `--text TEXT`.
 
 `check` validates configuration and files offline. Destructive bulk actions require explicit
 `ADDRESS...` arguments or `--all`. Commands that rewrite or delete state act without confirmation.

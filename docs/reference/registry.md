@@ -23,8 +23,8 @@
 - A session's working directory is derived from the configuration, never stored; see
   [working directories](configuration.md#working-directories). Any other field is `registry-invalid`.
 - A record never proves that a session runs; see [sessions](commands.md#sessions).
-- Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
-  durably and increments `revision`. A changed revision is `registry-conflict`.
+- Every writer holds `registry.lock`, validates the result, writes durably and increments `revision`. A writer whose
+  change depends on an earlier read refuses a registry that changed since with `registry-conflict`.
 
 ## Clear chain
 
@@ -54,7 +54,8 @@ Only these write the registry:
 - A Pi `/new` moves the session whose recorded [connection](messages.md#connection-file) is of the same Pi process,
   and appends the old ID to `clearedFrom`; see [wake next](commands.md#wake-next).
 - [`session observe`](commands.md#session-observe) moves a Codex session after a proven reset.
-- [`session remove`](commands.md#session-remove) removes a session.
+- [`session remove`](commands.md#session-remove) removes a session. The kit removes a
+  [one-off session](commands.md#one-off-tasks) when it stops after its task or work item is finished.
 - [`session lead`](commands.md#session-lead) moves a session before the others of its role, which makes it the lead.
 - [`role remove`](commands.md#role-remove) removes the role's sessions and, when one role remains, changes
   the remaining sessions' `address` to `PROJECT`.
@@ -63,6 +64,7 @@ Only these write the registry:
   `address` of the sessions of a project's only role;
   [`project remove`](commands.md#project-remove) removes the project's sessions, and
   [`project add --move`](commands.md#projects-of-another-workspace) brings those of another workspace.
+- [`workspace move`](commands.md#workspace-move) takes the registry to the new root.
 
 ## Send-time resolution
 
