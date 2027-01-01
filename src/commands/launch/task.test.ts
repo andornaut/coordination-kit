@@ -137,7 +137,6 @@ it.each([
     "give one of --task, --task-file and --work",
   ],
   [[ADDRESS, ...HARNESS, "--task", "x", "--lead"], "--task cannot be combined with --lead"],
-  [[ADDRESS, "--harness", "vibe", "--task", "x"], "--task cannot use vibe"],
   [[ADDRESS, ...HARNESS, "--task-file", "missing"], "--task-file cannot be read (ENOENT)"],
   [[ADDRESS, ...HARNESS, "--task-file", "blank"], "the task is blank"],
 ])("refuses %j before it starts anything", async (args, message) => {
@@ -147,6 +146,15 @@ it.each([
   const { code, err } = await run("sessionStart", args);
   expect([code, err]).toEqual([EXIT_USAGE, expect.stringContaining(message)]);
   expect([addresses(), roam.sessions.size]).toEqual([before, 0]);
+});
+
+it("refuses a task for a Vibe that no message wakes, before it creates anything", async () => {
+  const { addresses, run } = setup();
+  const before = addresses();
+  const args = [ADDRESS, "--harness", "vibe", "--task", "x"];
+  const { code, err } = await run("sessionStart", args, { PATH: "/none" });
+  expect([code, err]).toEqual([EXIT_REFUSED, expect.stringContaining("session-not-connected")]);
+  expect(addresses()).toEqual(before);
 });
 
 it("refuses a task that no message can carry, and one for a task", async () => {

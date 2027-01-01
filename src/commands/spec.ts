@@ -236,7 +236,7 @@ export const SPECS = {
     notes: [
       "ADDRESS: PROJECT, for all its roles, or PROJECT/ROLE. With --task and --work, PROJECT means its " +
         "default role. Without ADDRESS it starts every role, and a managed delivery runner.",
-      `HARNESS: ${HARNESSES.join(", ")}; not vibe with --task and --work.`,
+      `HARNESS: ${HARNESSES.join(", ")}.`,
       "WORK: [PROJECT:]ID, such as ck-0001; PROJECT is by default that of ADDRESS.",
       "It resumes the conversations of stopped sessions and keeps those that run.",
       "It first updates the harnesses that it launches, except Pi Roam, unless the user configuration turns " +

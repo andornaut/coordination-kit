@@ -64,7 +64,7 @@ import { launchPorts } from "../launch/coordination.ts";
 import { SPECS } from "../spec.ts";
 import { storeContext } from "../store/context.ts";
 
-const HARNESSES = ["claude", "pi", "pi-roam"] as const;
+const HARNESSES = ["claude", "pi", "pi-roam", "vibe"] as const;
 type WakeHarness = (typeof HARNESSES)[number];
 
 /** How soon a wake that must wait is tried again. */
@@ -427,8 +427,8 @@ export const wakeNextWith =
       }
       const input = readInput(value);
       if (input.event === "close") {
-        // The file of an ended connector shows that its Claude session stopped. Pi and the Pi Roam
-        // server live on after a session that they leave.
+        // The file of an ended connector shows that its Claude session stopped. Pi, the Pi Roam server and
+        // the relay of Vibe live on after a session that they leave.
         if (request.harness !== "claude" && input.state?.session !== undefined) {
           const { name } = input.state.session;
           await left(io, root, request.harness, name, input.id, stopOf(io, root, ports));

@@ -38,6 +38,7 @@ export type ProblemCode =
   | "task-not-sent"
   | "work-not-assigned"
   | "work-not-synced"
+  | "session-not-connected"
   | "session-not-woken"
   | "lead-not-changed"
   | "directory-not-trusted"

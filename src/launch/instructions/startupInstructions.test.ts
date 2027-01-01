@@ -7,7 +7,6 @@ import { test, type TestContext } from "vitest";
 
 import { OPERATOR } from "../../core/address.ts";
 import { keyedMessageId } from "../../core/ids.ts";
-import type { StoredMessage } from "../coordination.ts";
 import { runInstruct } from "../sessions/instruct.ts";
 import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
@@ -17,8 +16,6 @@ import type { Session } from "../types.ts";
 import { queueStartupMessage } from "./startupInstructions.ts";
 
 const instruct = command(runInstruct);
-
-const ID = "12345678-1234-1234-1234-123456789abc";
 
 const session = (): Session => ({
   name: "ada",
@@ -77,18 +74,6 @@ test("the key of the startup message stays the same for the same input", async (
   const key = `startup-message:${createHash("sha256").update(input).digest("hex")}`;
   assert.deepEqual(sent, [{ body: "Now:\n", key, session: "ada" }]);
   assert.equal(message, keyedMessageId(OPERATOR, key));
-});
-
-test("a Vibe session that a wake does not reach is to collect its startup message", async (t) => {
-  const { send, state } = sending(t);
-  const vibe = { name: "ada", harness: "vibe" as const, conversation: ID };
-  const next = async (message: Partial<StoredMessage>) => {
-    state.send = () => message;
-    return (await send(vibe)).nextAction;
-  };
-  assert.match((await next({ wake: "refused" })) ?? "", /tell the session to run msg list/);
-  assert.equal(await next({ wake: "accepted" }), undefined);
-  assert.equal(await next({ wake: "refused", state: "closed" }), undefined);
 });
 
 test("the startup message reuses its key and reports an ambiguous send with its cause", async (t) => {

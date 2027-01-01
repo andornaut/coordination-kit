@@ -1,8 +1,12 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { writeConnection } from "../../adapters/shared/connection.ts";
+import { processFrontend } from "../../adapters/shared/process.ts";
 import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -123,5 +127,45 @@ describe("Vibe harness core", () => {
     } finally {
       store.close();
     }
+  });
+
+  it("is woken through its connection, and reads by hand without one", async () => {
+    const { base, layout } = setup();
+    const bin = join(base, "vibe-rs");
+    symlinkSync("/bin/sh", bin);
+    const args = ["-c", "echo ready; read _", "vibe", "--session-id", VIBE];
+    const window = spawn(bin, args, { stdio: ["pipe", "pipe", "inherit"] });
+    await once(window.stdout, "data");
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    onTestFinished(() => {
+      window.kill("SIGKILL");
+      store.close();
+    });
+    const send = async (id: string) => {
+      sendMessage(
+        store,
+        { address: "game-coordinator", conversation: COORDINATOR },
+        { body: "Now", id, to: ADDRESS },
+      );
+      return wakeRecipient({ env: {}, layout, store }, ADDRESS);
+    };
+    expect(await send("00000000-0000-4000-8000-000000000021")).toMatchObject({
+      reason: "manual-list-required",
+      status: "refused",
+    });
+    const client = processFrontend(process.pid)!;
+    const session = "archie-tech";
+    writeConnection(layout, {
+      address: ADDRESS,
+      client,
+      conversation: VIBE,
+      id: "one",
+      schema: 1,
+      session,
+    });
+    expect(await send("00000000-0000-4000-8000-000000000022")).toMatchObject({
+      status: "accepted",
+    });
+    expect(existsSync(wakeFilePath(layout, session))).toBe(true);
   });
 });

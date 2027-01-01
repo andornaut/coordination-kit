@@ -185,7 +185,7 @@ describe("dispatcher", () => {
   it("explains the placeholders of a usage line once, as the command takes them", async () => {
     const start = (await dispatch("help", "session", "start")).out;
     expect(start.match(/^ {2}(?:ADDRESS|FILE|HARNESS|WORK): /gmu)).toHaveLength(4);
-    expect(start).toContain("  HARNESS: claude, codex, pi, pi-roam, vibe; not vibe with --task");
+    expect(start).toContain("  HARNESS: claude, codex, pi, pi-roam, vibe.\n");
     expect((await dispatch("help", "wake", "next")).out).toContain(
       "  HARNESS: claude, pi or pi-roam.\n",
     );

@@ -6,7 +6,7 @@ import { errorMessage } from "../../core/errors.ts";
 import { idleObstacle, viewPane } from "../claude/pane.ts";
 import { codexThreadGroup } from "../codex/grouping.ts";
 import { editorObstacle, viewEditor } from "../panes/editor.ts";
-import { classifyPane, PROMPT_REASONS } from "../panes/prompt.ts";
+import { classifyPane, PROMPT_REASONS, vibeWaits } from "../panes/prompt.ts";
 import { COPY_MODE, readScreen } from "../panes/screen.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type { Ports, Session, WorkspaceSettings } from "../types.ts";
@@ -35,7 +35,7 @@ const BUSY = "The session is busy";
 export const showsTurn = (harness: string, text: string): boolean =>
   (harness === "pi"
     ? /^(?:─+ \S Working ─|\s*[\u2800-\u28FF] Running\.\.\. \()/mu
-    : /^\s*[•◦\u2800-\u28FF]{1,2} .*\s*\(\d[^()]*\b(?:esc|ctrl\+c) to\s+interrupt\)/imu
+    : /^\s*[•◦\u2800-\u28FF]{1,2} .*\s*\(\d[^()]*\b(?:esc|ctrl\+c)(?: again)? to\s+interrupt\)/imu
   ).test(text);
 
 /** Why the prompt that PANE shows keeps its session busy, or null without one. */
@@ -75,6 +75,9 @@ function paneReason(
     const { copyMode, text } = readScreen(ports.tmux, pane);
     if (copyMode) {
       return COPY_MODE;
+    }
+    if (harness === "vibe" && vibeWaits(text)) {
+      return PROMPT_REASONS.question;
     }
     return showsTurn(harness, text) ? BUSY : prompt(text);
   } catch (error) {

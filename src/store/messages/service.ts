@@ -230,7 +230,7 @@ export async function storeWakeWaiting(
   { address, again, session }: { address: string; again?: boolean; session?: string },
 ): Promise<void> {
   const sessions = sessionsAt(registry(context), address).filter(
-    ({ harness, name }) => harness !== "vibe" && (session === undefined || name === session),
+    ({ name }) => session === undefined || name === session,
   );
   if (![...(await sessionStates(context, sessions)).values()].some(reachable)) {
     return;

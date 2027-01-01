@@ -1,6 +1,6 @@
 // A workspace whose tmux server, process table and harness frontends are simulated, so that the
 // commands run for real against them.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -138,6 +138,10 @@ export const shellWords = (command: string): string[] =>
 /** The arguments of the frontend in the shell command COMMAND that a launch gives tmux. */
 const frontendArgs = (command: string): string[] => {
   const words = shellWords(command.slice(command.indexOf("exec ")));
+  if (words.includes("--")) {
+    // Vibe with the relay of the kit.
+    return ["vibe", ...words.slice(words.indexOf("--") + 1)];
+  }
   return words.slice(words.findIndex((word) => ["claude", "codex", "pi", "vibe"].includes(word)));
 };
 
@@ -198,8 +202,8 @@ export function workspace(
     } else {
       frontends[at] = frontend;
     }
-    if (found.harness === "pi") {
-      // The Pi extension records the session.
+    if (found.harness === "pi" || found.harness === "vibe") {
+      // The Pi extension or the relay of Vibe records the session.
       const conversation = found.conversation ?? argv[argv.indexOf("--session-id") + 1];
       const member = state.roles
         .flatMap(({ sessions }) => sessions)
@@ -324,12 +328,13 @@ export function workspace(
     codexThreadStart: async () => id(900 + ++created),
     codexThreadName: async () => "unchanged",
     codexThreadArchive: async (_socket, thread) => void archived.push(thread),
+    vibeArchive: async (_env, conversations) => void archived.push(...conversations),
     codexThreadGrouping: async () => "unchanged",
     codexThreadGroup: async (_socket, { root: directory }) => ({ directory, idle: true }),
     codexInterrupt: async () => false,
   };
   return {
-    /** The Codex conversations that were archived. */
+    /** The Codex and Vibe conversations that were archived. */
     archived,
     ck,
     /** The frontend of the session NAME, by the marker of its pane. */
@@ -353,6 +358,16 @@ export function workspace(
     state,
     tmuxCalls,
   };
+}
+
+/** Put an installation of Vibe, whose files do nothing, in ROOT, and return its folder for the PATH. */
+export function installVibe(root: string): string {
+  const bin = join(root, "vibe", "bin");
+  mkdirSync(bin, { recursive: true });
+  for (const name of ["python3", "vibe", "vibe-app-server"]) {
+    writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o755 });
+  }
+  return bin;
 }
 
 /** A temporary directory for a workspace root, which the end of the test T deletes. */

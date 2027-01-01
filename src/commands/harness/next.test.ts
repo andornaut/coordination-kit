@@ -20,7 +20,7 @@ import {
   writeRecords,
   writeTranscript,
 } from "../../adapters/claude/testFixture.ts";
-import { readConnection } from "../../adapters/shared/connection.ts";
+import { connectionLive, readConnection } from "../../adapters/shared/connection.ts";
 import { lastAct, recordAct } from "../../adapters/shared/kitAct.ts";
 import { processFrontend } from "../../adapters/shared/process.ts";
 import {
@@ -485,6 +485,18 @@ describe("the connection of wake next", () => {
     });
     expect((await run()).notices).toEqual([]);
   });
+});
+
+it("connects a Vibe session while its relay serves it", async () => {
+  const { layout } = claudeFixture();
+  registerSessions(layout, [{ address: PI_ROLE, conversation: FIRST, harness: "vibe" }]);
+  const { run, seqs } = client(layout, FIRST, { harness: "vibe" });
+  queue(layout, PI_ROLE, PI_SESSION);
+  expect(await seqs("open")).toEqual([FIRST_SEQ]);
+  expect(connectionLive(layout, PI_SESSION)).toBe(true);
+  // As when the window shows another conversation.
+  await run("close");
+  expect(connectionLive(layout, PI_SESSION)).toBe(false);
 });
 
 describe("wake next for Pi", () => {

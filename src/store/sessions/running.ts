@@ -1,8 +1,8 @@
 // Whether a session runs: the process that holds its connection to the wake service lives (Claude, Pi
 // and Pi Roam), the Codex control socket lists its thread as loaded (Codex), or a process that opened
-// its conversation lives (Vibe). A Claude session that never connected runs while its conversation
-// exists. One that the user archived in the Claude app or in Codex counts as stopped, although its process
-// goes on until it is stopped.
+// its conversation lives (Vibe, which can run without a connection). A Claude session that never connected
+// runs while its conversation exists. One that the user archived in the Claude app or in Codex counts as
+// stopped, although its process goes on until it is stopped.
 // A Codex or Pi Roam session that `session stop` ended counts as stopped until it starts or joins again.
 import { accessSync, constants, statSync } from "node:fs";
 import { join } from "node:path";

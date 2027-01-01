@@ -4,6 +4,7 @@
 // --work it creates one session and gives it a one-off task or a work item.
 import { randomUUID } from "node:crypto";
 
+import { vibeInstallation } from "../../adapters/vibe/installation.ts";
 import { vibeExists } from "../../adapters/vibe/session.ts";
 import {
   isOneOff,
@@ -65,11 +66,11 @@ import type {
   StartResult,
   WorkspaceSettings,
 } from "../types.ts";
-import { failedVibe, settleVibe } from "../vibe/start.ts";
+import { failedVibe, settleVibe, unconnectedProblems } from "../vibe/start.ts";
 import { workspaceLayout } from "../workspace.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
 import { archivedWarnings, startableSessions } from "./archived.ts";
-import { type SessionContext, sessionContext } from "./context.ts";
+import { observeCurrent, type SessionContext, sessionContext } from "./context.ts";
 import {
   CODEX_NOT_IDLE,
   detachedOutput,
@@ -136,6 +137,7 @@ async function startSession(
       create,
       fresh: create || fresh,
       name,
+      trusted: harness === "vibe" && trust.covers(entry.cwd),
       ...(harness === "pi" ? { settle: () => settlePi(context, name, trust) } : {}),
       ...(harness === "pi-roam" ? { settle: () => settlePiRoam(context, name) } : {}),
       ...(harness === "vibe" ? { settle: () => settleVibe(context, name) } : {}),
@@ -359,6 +361,17 @@ function updateLaunched(
 
 /** Start the sessions that ASKED selects, and create those that its harness lacks. */
 export async function runStart(ports: Ports, asked: StartRequest): Promise<Report> {
+  // Only a message gives a one-off session its work.
+  if (
+    startsOneOff(asked) &&
+    asked.harness === "vibe" &&
+    vibeInstallation(ports.env ?? process.env) === null
+  ) {
+    throw new Refusal(
+      "session-not-connected",
+      "a one-off session needs a Vibe that messages wake: one that uv or pipx installed, on the PATH",
+    );
+  }
   const settings = readWorkspaceSettings(asked.root);
   /** What was asked, for a one-off session with the address that it gets now, or its refusal. */
   const current = async (): Promise<StartRequest> => {
@@ -481,7 +494,7 @@ function trustDirectories(sessionList: SessionList, address: string, harness: Ha
   return {
     claude: [sessionList.root, cwd],
     codex: codexDirectories(sessionList, address),
-    vibe: [],
+    vibe: [cwd],
     pi: [cwd],
     "pi-roam": [],
   }[harness];
@@ -846,6 +859,10 @@ export async function startSessions(
     ...startProblems(report, notCreated, runner),
     ...(change?.problems ?? []),
     ...(await tellSessions(led, roles, check)),
+    ...(await unconnectedProblems(
+      ports,
+      names.flatMap((name) => observeCurrent(led, name) ?? []),
+    )),
   ];
   let wakes: Json | null = null;
   // A restart resumes them itself, after its last session.

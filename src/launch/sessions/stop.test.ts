@@ -149,6 +149,7 @@ test("the status of a turn and of a command of the user is seen, and text about 
     ["vibe", " ⠸ Generating… (3s Esc to interrupt)"],
     ["vibe", "⠋⠁ Running command… (4s Esc/Ctrl+C to interrupt)     ⌕"],
     ["vibe", "⠰⠄ Running command…\n(4s Ctrl+C to interrupt)"],
+    ["vibe", "⠋⠁ Generating… (4s Esc again to interrupt)"],
     ["pi", "── ⠸ Working ─────"],
     ["pi", " $ ./slow.sh\n\n ⠋ Running... (escape to cancel)"],
   ] as const) {

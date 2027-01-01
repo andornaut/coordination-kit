@@ -1,8 +1,10 @@
 // Vibe's start. A Vibe that cannot open its conversation, as with an unknown model, goes on running with
-// an empty prompt that does nothing, and only its screen tells.
+// an empty prompt that does nothing, and only its screen tells. Its relay connects it to the wake service.
 import { vibeLostFolder } from "../../adapters/vibe/session.ts";
+import { sessionLabel } from "../../core/address.ts";
+import { probeService } from "../../service/probe.ts";
 import { namePrompt } from "../panes/prompt.ts";
-import { restartCommand } from "../problems.ts";
+import { type Problem, problem, restartCommand } from "../problems.ts";
 import { observeCurrent, type SessionContext } from "../sessions/context.ts";
 import { isStopped } from "../sessions/plan.ts";
 import type { Session, SystemPorts } from "../types.ts";
@@ -15,7 +17,10 @@ const START_MS = 10_000;
 const opening = (text: string): boolean =>
   !/^>/m.test(text) || /^\s*[^\w\s]{1,2}\s+Initializing…/mu.test(text);
 
-/** Wait until the Vibe session NAME opened its conversation, or failed to, which blocks it. */
+/**
+ * Wait until the Vibe session NAME opened its conversation and is connected to the wake service, or until
+ * something blocks it.
+ */
 export async function settleVibe(
   context: SessionContext,
   name: string,
@@ -27,17 +32,43 @@ export async function settleVibe(
     if (!session?.pane || (isStopped(session) && !session.shell)) {
       return session;
     }
-    const opened =
-      session.state === "live" && !opening(ports.tmux(["capture-pane", "-p", "-t", session.pane]));
-    if (opened || ports.now() >= deadline) {
-      return namePrompt(ports.tmux, session, true);
+    const named = namePrompt(ports.tmux, session, true);
+    const ready =
+      session.state === "live" &&
+      (named.state === "blocked" ||
+        (session.connected === true &&
+          !opening(ports.tmux(["capture-pane", "-p", "-t", session.pane]))));
+    if (ready || ports.now() >= deadline) {
+      return named;
     }
     // eslint-disable-next-line no-await-in-loop
     await ports.sleep(POLL_MS);
   }
 }
 
-/** Whether the Vibe session NAME runs without the conversation that it could not open. */
+/**
+ * A problem for each live one of SESSIONS that should have a connection to the wake service and has none.
+ * Without a service that answers, its own problem says why.
+ */
+export async function unconnectedProblems(
+  { env = process.env }: Pick<SystemPorts, "env">,
+  sessions: readonly Session[],
+): Promise<Problem[]> {
+  const found = sessions.filter(({ connected, state }) => state === "live" && connected === false);
+  return found.length === 0 || (await probeService(env)).state !== "running"
+    ? []
+    : found.map((session) =>
+        problem(
+          "session-not-connected",
+          "no connection to the wake service, so messages do not wake it, and the user has to tell it to " +
+            "run msg list. When its window shows another conversation, go back to its own. Else run " +
+            `${restartCommand(session)}. If that does not help, the kit cannot wake the installed Vibe`,
+          sessionLabel(session),
+        ),
+      );
+}
+
+/** Whether the Vibe session NAME runs and cannot work, as without the conversation that it could not open. */
 export function failedVibe({ observe, ports }: SessionContext, name: string): boolean {
   const session = observe(name);
   return session?.state === "live" && namePrompt(ports.tmux, session).state === "blocked";

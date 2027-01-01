@@ -119,7 +119,6 @@ it.each([
   [[KIT, "--work", ITEM], "--work needs --harness and one ADDRESS"],
   [[KIT, GAME, ...HARNESS, "--work", ITEM], "--work needs --harness and one ADDRESS"],
   [[KIT, ...HARNESS, "--work", ITEM, "--lead"], "--work cannot be combined with --lead"],
-  [[KIT, "--harness", "vibe", "--work", ITEM], "--work cannot use vibe"],
   [[KIT, ...HARNESS, "--work", ITEM, "--task", "x"], "give one of --task, --task-file and --work"],
   [[KIT, ...HARNESS, "--work", "Not An Item"], "--work must be [PROJECT:]ID"],
   [[KIT, ...HARNESS, "--reassign"], "--reassign needs --work"],

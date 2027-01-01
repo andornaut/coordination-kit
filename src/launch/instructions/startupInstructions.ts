@@ -110,7 +110,6 @@ export function startupInstructions(
       "now and after a context compaction.",
     "When the user asks for the status, or what is live, in progress or next, run " +
       `${kit(`status ${role.project}`)}, and for how to report it, ${kit("instructions show status")}.`,
-    ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg list."] : []),
     "",
   ].join("\n");
   const text =
@@ -152,12 +151,7 @@ export async function queueStartupMessage(
     // It stores the message before it wakes the session.
     const sent = await coordination.sendMessage({ body, key, session: session.name });
     settleInstructions(workspaceLayout({ root }).stateDir, session.conversation);
-    return {
-      ...sent,
-      ...(session.harness === "vibe" && sent.state !== "closed" && sent.wake !== "accepted"
-        ? { nextAction: "Vibe gets no wakes: tell the session to run msg list" }
-        : {}),
-    };
+    return sent;
   } catch (error) {
     return {
       id: keyedMessageId(OPERATOR, key),

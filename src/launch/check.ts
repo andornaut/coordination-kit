@@ -1,8 +1,6 @@
 // The part of `check` that concerns sessions and delivery. Besides files it asks Delivery Kit and the Pi
 // Roam server.
-import { accessSync, constants } from "node:fs";
-import { join } from "node:path";
-
+import { commandFile } from "../adapters/shared/commandFile.ts";
 import type { WorkspaceConfig } from "../core/configuration/layout.ts";
 import { errorMessage } from "../core/errors.ts";
 import { claudeLaunchProblems } from "./claude/launch.ts";
@@ -22,20 +20,9 @@ interface CheckedWorkspace {
   sessions: Record<string, Pick<SessionEntry, "address" | "cwd" | "harness">>;
 }
 
-/** Whether the PATH of ENV has the command NAME. */
-const hasCommand = ({ PATH = "" }: Env, name: string): boolean =>
-  PATH.split(":").some((directory) => {
-    try {
-      accessSync(join(directory, name), constants.X_OK);
-      return directory !== "";
-    } catch {
-      return false;
-    }
-  });
-
 /** A warning for each command that HARNESSES, those of the sessions and settings, need and that is not there. */
 const commandWarnings = (env: Env, harnesses: ReadonlySet<string>): Problem[] => [
-  ...([...harnesses].every((harness) => harness === "pi-roam") || hasCommand(env, "tmux")
+  ...([...harnesses].every((harness) => harness === "pi-roam") || commandFile(env, "tmux") !== null
     ? []
     : [
         problem(
@@ -46,7 +33,7 @@ const commandWarnings = (env: Env, harnesses: ReadonlySet<string>): Problem[] =>
       ]),
   // The command of each harness has its name.
   ...[...harnesses]
-    .filter((harness) => !hasCommand(env, harness))
+    .filter((harness) => commandFile(env, harness) === null)
     .map((harness) =>
       problem(
         "harness-unavailable",

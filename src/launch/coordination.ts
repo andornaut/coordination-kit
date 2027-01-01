@@ -55,8 +55,8 @@ export interface SessionEntry {
   /** The Codex conversations this one was reset from, oldest first. */
   readonly codexResetFrom: readonly string[];
   /**
-   * The proof of a running Pi session, whose command line does not prove it, or the server that connects a
-   * Pi Roam session.
+   * The proof of a running Pi session, whose command line does not prove it, or what connects a Vibe or Pi
+   * Roam session to the wake service.
    */
   readonly frontend: FrontendProof | null;
 }

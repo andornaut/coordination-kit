@@ -86,13 +86,18 @@ export class Trust {
     return [...new Set(open.map(realPath))];
   }
 
+  /** Whether the user agreed to DIRECTORY before the start, with --trust or trustedParents. */
+  covers(directory: string): boolean {
+    return this.#named.has(realPath(directory)) || isBelowParent(directory, this.#parents);
+  }
+
   /**
    * Whether the user agrees to DIRECTORY. Asks once, for every directory that --trust did not name.
    * One below a trusted parent counts as named.
    */
   async allows(directory: string): Promise<boolean> {
     const path = realPath(directory);
-    if (this.#named.has(path) || isBelowParent(directory, this.#parents)) {
+    if (this.covers(directory)) {
       return true;
     }
     if (!this.#ask || !this.#needed.includes(path)) {

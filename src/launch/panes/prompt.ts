@@ -1,4 +1,5 @@
 import type { SessionIdentity } from "../../core/address.ts";
+import { shellWord } from "../../core/cli/command.ts";
 import { startCommand } from "../problems.ts";
 import type { Session, Tmux } from "../types.ts";
 
@@ -226,27 +227,65 @@ function vibeFailure(text: string): string | null {
     : `${line.slice(0, SAID_LENGTH)}…`;
 }
 
+/** How Vibe shows that its app server ended, with which its turn ended too. */
+const VIBE_CLOSED = /^\W*App server closed unexpectedly\. Press Ctrl\+C to exit\.\s*$/mu;
+/** The title of both forms of Vibe's question whether to trust a folder, which takes the place of its prompt. */
+const VIBE_TRUST = /^\W*Trust (?:this folder|folder or repository)\?\W*$(?![\s\S]*^>)/mu;
+/** How the line of a Vibe turn starts that waits for the user's answer to a question or an approval. */
+const VIBE_WAITS = /^\s*[\u2800-\u28FF]{1,2} User input required…/mu;
+
+/** Whether the pane TEXT of Vibe shows that it waits for the user's answer. */
+export const vibeWaits = (text: string): boolean => VIBE_WAITS.test(text);
+
+/** Why the pane TEXT shows that the live Vibe SESSION cannot work, or null. */
+function vibeObstacle(
+  text: string,
+  session: SessionIdentity & Pick<Session, "connected" | "cwd">,
+): string | null {
+  const start = startCommand(session);
+  const said = vibeFailure(text);
+  if (said !== null) {
+    return `Vibe did not start: ${said}. Correct that, for example with another --model, then run ${start}`;
+  }
+  // The text can be a quote while the relay, which started the server, runs.
+  if (session.connected !== true && VIBE_CLOSED.test(text)) {
+    return `Vibe's app server ended, and its turn with it. Run ${start}`;
+  }
+  return VIBE_TRUST.test(text)
+    ? `${PROMPT_REASONS.trust}. Answer it in the pane, or agree to it with ` +
+        `--trust ${shellWord(session.cwd)}, and run ${start}`
+    : null;
+}
+
 /**
  * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live
  * Claude session that waits at a dialog is blocked by it, except at a question, which only the user
- * can answer. So is a live Vibe session that could not open its conversation. See promptReason for STARTING.
+ * can answer. So is a live Vibe session that cannot work; see vibeObstacle. See promptReason for STARTING.
  */
 export function namePrompt<
-  S extends Pick<Session, "address" | "harness" | "pane" | "reason" | "state" | "waitsForAnswer">,
+  S extends Pick<
+    Session,
+    "address" | "connected" | "cwd" | "harness" | "pane" | "reason" | "state" | "waitsForAnswer"
+  >,
 >(tmux: Tmux, session: S, starting = false): S {
   const live = session.state === "live" && ["claude", "vibe"].includes(session.harness);
   if ((session.state !== "blocked" && !live) || !session.pane) {
     return session;
   }
+  // The reason of a blocked Vibe session says what its pane shows.
+  if (session.harness === "vibe" && !live) {
+    return session;
+  }
   let kind: PaneKind;
   try {
     const text = tmux(["capture-pane", "-p", "-t", session.pane]);
-    if (live && session.harness === "vibe") {
-      const said = vibeFailure(text);
-      const next = `Correct that, for example with another --model, then run ${startCommand(session)}`;
-      return said === null
-        ? session
-        : { ...session, state: "blocked", reason: `Vibe did not start: ${said}. ${next}` };
+    if (session.harness === "vibe") {
+      const reason = vibeObstacle(text, session);
+      return reason !== null
+        ? { ...session, state: "blocked", reason }
+        : vibeWaits(text)
+          ? { ...session, waitsForAnswer: true }
+          : session;
     }
     kind = classifyPane(text);
   } catch {

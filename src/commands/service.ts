@@ -101,7 +101,7 @@ function serviceProblem({ clientProtocols, protocols, socket, state, version }: 
       return {
         code: "wake-service-unreachable",
         message:
-          `no wake service answers at ${socket}, so no Claude, Pi or Pi Roam session is woken. ` +
+          `no wake service answers at ${socket}, so no Claude, Vibe, Pi or Pi Roam session is woken. ` +
           "Start it; service unit prints the file with which the system runs it, and " +
           `${isMac ? LOG_FILE : "journalctl --user -u coordination-kit"} shows its log`,
         subject: "service",
@@ -113,7 +113,7 @@ function serviceProblem({ clientProtocols, protocols, socket, state, version }: 
 export async function serviceProblems(
   sessions: readonly { readonly harness: string }[],
 ): Promise<Problem[]> {
-  if (!sessions.some(({ harness }) => ["claude", "pi", "pi-roam"].includes(harness))) {
+  if (!sessions.some(({ harness }) => harness !== "codex")) {
     return [];
   }
   const problem = serviceProblem(await probeService(process.env));

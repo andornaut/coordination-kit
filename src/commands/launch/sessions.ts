@@ -131,9 +131,6 @@ function oneOffOf(
   if (values.lead === true) {
     throw new Usage(`${named} cannot be combined with --lead`);
   }
-  if (harness === "vibe") {
-    throw new Usage(`${named} cannot use vibe, which no message wakes`);
-  }
   if (option === "work") {
     const item = workRef("--work", text(values, "work")!);
     const { project } = parseAddress(addresses[0]!);

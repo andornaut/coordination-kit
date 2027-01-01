@@ -120,13 +120,14 @@ export function launchArgs(session: LaunchTarget, socket: ControlSocket): string
   }
   if (session.harness === "vibe") {
     return [
-      "vibe",
+      ...(session.relay ?? ["vibe"]),
       session.create ? "--session-id" : "--resume",
       session.conversation,
       ...MODE_ARGS.vibe[session.mode],
       ...modelArgs(session),
       "--workdir",
       session.cwd,
+      ...(session.trusted ? ["--trust"] : []),
     ];
   }
   if (session.harness === "pi") {
@@ -220,6 +221,7 @@ export const isStopped = ({ state }: Pick<Session, "state">): boolean =>
 const INTERNAL_FIELDS = new Set([
   "created",
   "busy",
+  "connected",
   "frontendCwd",
   "frontendPid",
   "frontendStartTime",
@@ -603,6 +605,7 @@ function planSession(
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     ...(harness === "claude" && settings.claude.remoteControl ? { remoteControl: true } : {}),
     mode: harnessMode(settings, harness),
+    ...(harness === "vibe" ? { connected: entry.frontend !== null } : {}),
     ...result,
     ...(verified && frontend?.pid !== undefined
       ? {

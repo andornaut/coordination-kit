@@ -24,7 +24,7 @@ import { inspectPanes, observeSessions, readProcesses } from "./sessions/observa
 import { OUTSIDE_PANE, reportedSession } from "./sessions/plan.ts";
 import { lifecycleBusy } from "./sessions/workspaceLifecycle.ts";
 import type { Pane, Ports, ProcessInfo, Request, Session, SystemPorts } from "./types.ts";
-import { nameLostFolder } from "./vibe/start.ts";
+import { nameLostFolder, unconnectedProblems } from "./vibe/start.ts";
 
 const STATUS_MS = 5000;
 
@@ -32,6 +32,7 @@ const STATUS_MS = 5000;
 const PASSING: ReadonlySet<string> = new Set<ProblemCode>([
   "group-unverified",
   "session-blocked",
+  "session-not-connected",
   "settings-not-applied",
   "working-directory-not-reached",
 ]);
@@ -157,6 +158,7 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
     roam.length > 0 && roam.every(({ problemCode }) => problemCode !== "pi-roam-unavailable")
       ? pluginFindings(context.ports, settings)
       : { problems: [], warnings: [] };
+  const unconnected = await unconnectedProblems(ports, sessions);
   return {
     changing,
     sessions: sessions.map((session) => {
@@ -178,6 +180,7 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
           .filter(({ reason }) => reason !== OUTSIDE_PANE)
           .flatMap((session) => sessionProblems(context, session)),
         ...unverifiedGroupProblems(sessions),
+        ...unconnected,
       ].filter(({ code }) => !changing || !PASSING.has(code)),
       ...(sessions.some(({ harness }) => harness === "claude")
         ? remoteOriginProblems(settings, root)

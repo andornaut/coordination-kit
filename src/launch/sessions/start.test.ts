@@ -14,7 +14,15 @@ import { callsOf, role } from "../testing/coordinationKit.ts";
 import { runnerPorts, START_RECEIPT } from "../testing/deliveryKit.ts";
 import { QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { writeSettings } from "../testing/settings.ts";
-import { codes, Frontend, id, shellWords, SOCKET, workspace } from "../testing/workspace.ts";
+import {
+  codes,
+  Frontend,
+  id,
+  installVibe,
+  shellWords,
+  SOCKET,
+  workspace,
+} from "../testing/workspace.ts";
 import type { Pane, Session } from "../types.ts";
 import { blockedProblems } from "./lifecycleReport.ts";
 import { marker } from "./plan.ts";
@@ -193,7 +201,7 @@ test("a session that cannot be created is a problem of its role only", async (t)
   );
 });
 
-test("a start or restart wakes each session but Vibe's for the messages that waited, unless paused", async (t) => {
+test("a start or restart wakes each session for the messages that waited, unless paused", async (t) => {
   const { ck, run, sent, state } = workspace(t, (dir) => [
     role(
       "ada",
@@ -218,6 +226,7 @@ test("a start or restart wakes each session but Vibe's for the messages that wai
   assert.equal(sent.findLast(({ session }) => session === "ada")!.key, key, "the same message");
   assert.deepEqual(woken().slice(before), [
     ["ada", true],
+    ["ada-2", true],
     ["ada-3", true],
   ]);
   await run(start);
@@ -226,6 +235,7 @@ test("a start or restart wakes each session but Vibe's for the messages that wai
   await run(restart, "ada");
   assert.deepEqual(woken().slice(length), [
     ["ada", true],
+    ["ada-2", true],
     ["ada-3", true],
   ]);
 
@@ -500,6 +510,129 @@ test("a Vibe session whose folder was renamed is blocked until the user moves it
   works(root);
   assert.equal((await run(start, ...args)).code, 0);
   assert.deepEqual([launches().length, sent.length], [1, 1]);
+});
+
+const VIBE = ["ada", "--harness", "vibe"];
+
+test("Vibe starts with the relay of the kit, which names a new conversation", async (t) => {
+  const { launches, ports, root, run, state } = workspace(t, (cwd) => [role("ada", { cwd })]);
+  const words = () => {
+    const all = shellWords(launches().at(-1)!.at(-1)!);
+    return all.slice(all.indexOf("-I") - 1);
+  };
+  const bin = installVibe(root);
+  ports.env = { ...ports.env, PATH: bin };
+  assert.equal((await run(start, ...VIBE)).code, 0);
+  const { conversation } = state.roles[0]!.sessions[0]!;
+  const relay = [
+    join(bin, "python3"),
+    "-I",
+    "-c",
+    words()[3],
+    join(bin, "vibe"),
+    process.execPath,
+    words()[6],
+    root,
+    join(bin, "vibe-app-server"),
+    conversation,
+  ];
+  const mode = ["--approval-policy", "smart-approve", "--workdir", root];
+  assert.match(words()[6]!, /\/vibe\.js$/);
+  assert.deepEqual(words(), [...relay, "ada", "--", "--session-id", conversation, ...mode]);
+  assert.equal((await run(restart, ...VIBE)).code, 0);
+  assert.deepEqual(words(), [...relay, "--", "--resume", conversation, ...mode]);
+
+  // Another kind of installation has no such files.
+  rmSync(join(bin, "python3"));
+  assert.equal((await run(restart, ...VIBE)).code, 0);
+  assert.match(launches().at(-1)!.at(-1)!, / vibe --resume /);
+});
+
+test("a Vibe without a connection is reported, unless the wake service does not answer", async (t) => {
+  const { clock, onLaunch, ports, run, sent, state } = workspace(t, (cwd) => [
+    role("ada", { cwd }),
+  ]);
+  const { COORDINATION_KIT_SERVICE_SOCKET } = process.env;
+  ports.env = { ...ports.env, COORDINATION_KIT_SERVICE_SOCKET };
+  onLaunch(() => (state.roles[0]!.sessions[0]!.frontend = null));
+  const began = clock.now();
+  const { code, report } = await run(start, ...VIBE);
+  assert.ok(clock.now() - began >= 10_000, "it waits for the connection");
+  assert.deepEqual([code, codes(report)], [1, ["session-not-connected"]]);
+  assert.match(report.problems[0].message, /Else run session restart ada --harness vibe\./);
+  assert.deepEqual([report.sessions[0].state, sent.length], ["live", 1]);
+  assert.deepEqual(codes((await run(readStatus, "ada")).report), ["session-not-connected"]);
+  ports.env = { ...ports.env, COORDINATION_KIT_SERVICE_SOCKET: "/none" };
+  assert.deepEqual(codes((await run(readStatus, "ada")).report), []);
+});
+
+const VIBE_TRUST = [
+  [" Trust this folder?", " /w", "", " 1. Trust folder    2. Don't trust"],
+  [
+    " Trust folder or repository?",
+    " /w/ada",
+    " ↳ git repository: /w",
+    "",
+    " 1. Trust full repo    2. Trust folder    3. Don't trust",
+  ],
+].map((lines) => [...lines, "", " ↑↓/jk scroll  ←→ navigate  Enter select"].join("\n"));
+
+for (const dialog of VIBE_TRUST) {
+  test(`Vibe's question is left to the user: ${dialog.split("\n")[0]!.trim()}`, async (t) => {
+    const { frontend, launches, onLaunch, root, run, sent } = workspace(t, (cwd) => [
+      role("ada", { cwd }),
+    ]);
+    onLaunch((launched) => {
+      const trusted = launches().at(-1)!.at(-1)!.endsWith(" --trust");
+      launched.dialog = trusted ? null : dialog;
+    });
+    const asked = await run(start, ...VIBE);
+    const reason =
+      "Directory-trust prompt is waiting for the user. Answer it in the pane, or agree to it with " +
+      `--trust ${root}, and run session start ada --harness vibe`;
+    const { reason: given, state } = asked.report.sessions[0];
+    assert.deepEqual([asked.code, state, given], [1, "blocked", reason]);
+    assert.deepEqual([frontend("ada").received, sent.length], [[], 0]);
+    assert.equal((await run(readStatus, "ada")).report.sessions[0].reason, reason);
+    // The user answers in the pane.
+    frontend("ada").dialog = null;
+    assert.equal((await run(start, ...VIBE)).code, 0);
+    assert.deepEqual([launches().length, sent.length], [1, 1]);
+
+    await run(stop, "ada");
+    assert.equal((await run(start, ...VIBE, "--trust", root)).code, 0);
+    writeUserConfig({ trustedParents: [join(root, "..")] });
+    assert.equal((await run(restart, ...VIBE)).code, 0);
+    assert.equal(launches().length, 3);
+  });
+}
+
+test("a Vibe whose app server ended is blocked, and the next start resumes its conversation", async (t) => {
+  const { frontend, launches, run, state } = workspace(t, (cwd) => [role("ada", { cwd })]);
+  assert.equal((await run(start, ...VIBE)).code, 0);
+  const said = "└ App server closed unexpectedly. Press Ctrl+C to exit.";
+  frontend("ada").said = said;
+  const shown = async () => (await run(readStatus, "ada")).report.sessions[0];
+  assert.equal((await shown()).state, "live", "a quote while the relay runs");
+  state.roles[0]!.sessions[0]!.frontend = null;
+  const { reason, state: seen } = await shown();
+  assert.deepEqual(
+    [seen, reason],
+    [
+      "blocked",
+      "Vibe's app server ended, and its turn with it. Run session start ada --harness vibe",
+    ],
+  );
+  assert.equal((await run(start, ...VIBE)).code, 0);
+  assert.match(launches().at(-1)!.at(-1)!, / vibe --resume /);
+});
+
+test("status says that a Vibe waits for the user's answer", async (t) => {
+  const { frontend, run } = workspace(t, (cwd) => [role("ada", { cwd })]);
+  await run(start, ...VIBE);
+  frontend("ada").said = "⠈⠃ User input required… (0s ↓5)";
+  const [session] = (await run(readStatus, "ada")).report.sessions;
+  assert.deepEqual([session.state, session.waitsForAnswer], ["live", true]);
 });
 
 for (const harness of ["codex", "vibe", "pi"] as const) {

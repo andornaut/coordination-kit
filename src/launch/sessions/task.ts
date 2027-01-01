@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { archiveVibe } from "../../adapters/vibe/archive.ts";
+import { vibeClears } from "../../adapters/vibe/session.ts";
 import { isOneOff, itemOf, roleOf, sessionArgs, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import {
@@ -77,7 +79,7 @@ export function taskBody(
       ? "1. Send the result to the sender of this message."
       : `1. Send the result with \`${send}\`.`,
     `2. Run \`${close}\`. That ends this session and its address. ` +
-      "The conversation stays, in Codex and Pi Roam in the archive.",
+      "The conversation stays, in Codex, Vibe and Pi Roam in the archive.",
     "Do not close the message while anything of the task is outstanding, such as an answer from the user.",
     "If you stop before the task is done, send the reason the same way and leave the message open.",
     "",
@@ -125,7 +127,7 @@ export async function isFinished(
 type Removed = Pick<SessionEntry, "address" | "conversation" | "harness">;
 
 /**
- * Archive the conversation of a removed one-off session of ROOT in Codex or Pi Roam. Returns why that
+ * Archive the conversation of a removed one-off session of ROOT in Codex, Vibe or Pi Roam. Returns why that
  * failed, or undefined.
  */
 async function archiveConversation(
@@ -139,11 +141,21 @@ async function archiveConversation(
       await archive(codexSocket(ports.coordination.sessionList()), conversation);
     } else if (harness === "pi-roam") {
       archivePiRoam(ports, readWorkspaceSettings(root), conversation);
+    } else if (harness === "vibe") {
+      const env = ports.env ?? process.env;
+      await (ports.vibeArchive ?? archiveVibe)(env, [
+        conversation,
+        ...vibeClears(env, conversation),
+      ]);
     }
     return undefined;
   } catch (error) {
     const next =
-      harness === "codex" ? `Run codex archive ${conversation}` : "Archive it on the server's page";
+      harness === "codex"
+        ? `Run codex archive ${conversation}`
+        : harness === "vibe"
+          ? "Archive it in Vibe"
+          : "Archive it on the server's page";
     return `removed, but its conversation ${conversation} was not archived: ${errorMessage(error)}. ${next}`;
   }
 }

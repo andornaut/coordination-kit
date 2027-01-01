@@ -62,7 +62,6 @@ function sessionLine(session: Row): string {
       : "",
     session.item ? `has ${String(session.item)}` : session.task ? "task sent" : "",
     instructionsWords(startupMessage.state),
-    startupMessage.nextAction,
     isRow(instructions) ? instructions.path : "",
   );
   const place = words(

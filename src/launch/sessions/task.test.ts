@@ -7,7 +7,7 @@ import { test, type TestContext } from "vitest";
 import type { Harness } from "../../registry/schema.ts";
 import { command } from "../testing/command.ts";
 import { callsOf, role } from "../testing/coordinationKit.ts";
-import { codes, id, workspace } from "../testing/workspace.ts";
+import { codes, id, installVibe, workspace } from "../testing/workspace.ts";
 import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
@@ -28,6 +28,7 @@ async function world(t: TestContext, harness: Harness = "codex") {
     role("game/art", { cwd: join(dir, "game") }),
     role("game/tech", { cwd: join(dir, "game") }),
   ]);
+  found.ports.env = { ...found.ports.env, PATH: installVibe(found.root) };
   const started = await found.run(start, "ada", "game/art", "--harness", harness);
   assert.equal(started.code, 0, JSON.stringify(started.report.problems));
   const bodies: { id: string; session: string; caller: string; operator: string }[] = [];
@@ -49,7 +50,7 @@ async function world(t: TestContext, harness: Harness = "codex") {
 }
 
 test("tasks run beside the role's session of the harness, each at an address of its own", async (t) => {
-  for (const harness of ["claude", "codex", "pi", "pi-roam"] as const) {
+  for (const harness of ["claude", "codex", "pi", "pi-roam", "vibe"] as const) {
     // eslint-disable-next-line no-await-in-loop
     const { addresses, bodies, frontends, launches, roam, state, task } = await world(t, harness);
     // eslint-disable-next-line no-await-in-loop
@@ -189,7 +190,16 @@ test("a conversation that cannot be archived is a warning, and its session is re
   );
 });
 
-test("only Codex archives the conversation of a finished task", async (t) => {
+test("the conversation of a finished task of Vibe is archived", async (t) => {
+  const { addresses, archived, bodies, run, state, task } = await world(t, "vibe");
+  await task("ada");
+  const { conversation } = state.roles.at(-1)!.sessions[0]!;
+  state.closed = new Set([bodies[0]!.id]);
+  assert.equal((await run(stop, "ada/task-1", "--harness", "vibe")).code, 0);
+  assert.deepEqual([addresses(), archived], [["ada", "game/art"], [conversation]]);
+});
+
+test("the conversation of a finished task of Claude stays", async (t) => {
   const { addresses, archived, bodies, run, state, task } = await world(t, "claude");
   await task("ada");
   state.closed = new Set([bodies[0]!.id]);
@@ -353,7 +363,7 @@ async function itemWorld(t: TestContext, harness: Harness = "codex") {
 }
 
 test("a work item gets a session at the address of its role and its ID", async (t) => {
-  for (const harness of ["claude", "codex", "pi", "pi-roam"] as const) {
+  for (const harness of ["claude", "codex", "pi", "pi-roam", "vibe"] as const) {
     // eslint-disable-next-line no-await-in-loop
     const { addresses, bodies, frontends, roam, work } = await itemWorld(t, harness);
     // eslint-disable-next-line no-await-in-loop

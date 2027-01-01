@@ -119,8 +119,6 @@ export interface StartupMessage {
   senderVerification?: string;
   wake?: string;
   reason?: string;
-  /** What is left to do for a message that was sent. */
-  nextAction?: string;
 }
 
 /** One planned or observed session. */
@@ -149,7 +147,7 @@ export interface Session {
   mode: PermissionMode;
   state?: SessionState;
   reason?: string;
-  /** Whether a live Claude, Codex or Pi Roam session waits for the answer of the user. */
+  /** Whether a live Claude, Codex, Vibe or Pi Roam session waits for the answer of the user. */
   waitsForAnswer?: boolean;
   /** The problem code of a blocked session, when it has its own. */
   problemCode?: ProblemCode;
@@ -185,6 +183,12 @@ export interface Session {
   channelConfig?: string;
   /** Coordination Kit's extension for a Pi session. */
   extension?: string;
+  /** Vibe only: what starts it with the kit's relay instead of the `vibe` command. */
+  relay?: string[];
+  /** Vibe only: the user agreed that it trusts `cwd`. */
+  trusted?: boolean;
+  /** Vibe only: whether its relay connects it to the wake service. */
+  connected?: boolean;
   /** The file of a Pi conversation that Pi has for another directory only, from which it goes on. */
   forkFrom?: string;
   /** Whether a turn runs in a Pi Roam session, or kept a launched Codex session from its group. */
@@ -377,6 +381,8 @@ export interface SystemPorts {
   pid?: number;
   /** Start the Codex app server unless it runs; see startCodexServer. */
   codexServerStart?: (env: Env) => void;
+  /** Archive conversations of Vibe; see archiveVibe. */
+  vibeArchive?: (env: Env, conversations: readonly string[]) => Promise<void>;
   /** Create a Codex conversation; see startCodexThread. */
   codexThreadStart?: (
     socket: string,

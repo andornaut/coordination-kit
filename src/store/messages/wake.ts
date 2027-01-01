@@ -14,6 +14,7 @@ import {
 } from "../../adapters/codex/inventory.ts";
 import { recipientInput, sendNotice, startQueue } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
+import { connectionLive } from "../../adapters/shared/connection.ts";
 import {
   isWakeText,
   WAKE_TEXT_FORMAT,
@@ -85,7 +86,7 @@ interface Target {
   readonly session: string;
   readonly harness: Harness;
   readonly conversation: string;
-  /** A Claude session without a connection to the wake service: it reads its messages by hand. */
+  /** A Claude or Vibe session without a connection to the wake service: it reads its messages by hand. */
   readonly manual?: true;
   /** The role as the choice probed it. */
   readonly members: Members;
@@ -185,7 +186,10 @@ async function plannedWakes(
         : {
             conversation: member.conversation,
             harness: member.harness,
-            ...(state(member.name) === "assumed" ? { manual: true } : {}),
+            ...(state(member.name) === "assumed" ||
+            (member.harness === "vibe" && connectionLive(context.layout, member.name) !== true)
+              ? { manual: true }
+              : {}),
             members: membersAt,
             revision: registry.revision,
             session: member.name,
@@ -247,7 +251,7 @@ function checkStoreGuard(context: WakeContext, address: string, target: Target):
   }
   context.store.refresh();
   const guard = questionGuard(context.store, address, target.session);
-  return guard.status === "clear" && (target.harness === "vibe" || target.manual === true)
+  return guard.status === "clear" && target.manual === true
     ? { reason: MANUAL_LIST_REQUIRED, status: "blocked" }
     : guard;
 }
@@ -424,12 +428,12 @@ const codexWake: WakeAdapter = async (context, address, target, wake, attempt) =
   }
 };
 
-/** The wake of each harness but Vibe, whose sessions `checkStoreGuard` refuses. */
-const ADAPTERS: Readonly<Record<Exclude<Harness, "vibe">, WakeAdapter>> = {
+const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = {
   claude: fileWake,
   codex: codexWake,
   pi: fileWake,
   "pi-roam": fileWake,
+  vibe: fileWake,
 };
 
 /**
@@ -661,7 +665,7 @@ async function deliver(
   const attempt = { sending: false };
   try {
     const attempted = await withWorkspaceWake(context.layout, () =>
-      ADAPTERS[target.harness as keyof typeof ADAPTERS](
+      ADAPTERS[target.harness](
         context,
         address,
         target,

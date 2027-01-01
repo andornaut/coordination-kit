@@ -30,6 +30,7 @@ import {
   startCommand,
 } from "../problems.ts";
 import type { Layout, Session, Sleep, StartupMessage, SystemPorts, Tmux } from "../types.ts";
+import { relayArgs } from "../vibe/relay.ts";
 import { nameLostFolder } from "../vibe/start.ts";
 import { hookCommand, laterCli } from "../workspace.ts";
 import { observeCurrent, type SessionContext } from "./context.ts";
@@ -465,6 +466,8 @@ interface LaunchRequest {
   /** Whether the conversation is new, also one of Codex, which exists before its launch. */
   fresh?: boolean;
   name: string;
+  /** Whether the user agreed that Vibe trusts the working directory. */
+  trusted?: boolean;
   /** Wait for the launched session, when that takes more than its process. */
   settle?: () => Promise<Session | undefined>;
 }
@@ -555,7 +558,7 @@ function planLaunch(context: SessionContext, name: string): Session {
  */
 export async function launchPlanned(
   context: SessionContext,
-  { create, fresh = create, name, settle }: LaunchRequest,
+  { create, fresh = create, name, settle, trusted = false }: LaunchRequest,
 ): Promise<Session> {
   const { ports, sessionList, settings, stateDir } = context;
   const { codexControlSocket, root } = sessionList;
@@ -577,6 +580,10 @@ export async function launchPlanned(
       planned.harness === "pi" && !create
         ? piMoved(ports.env ?? process.env, planned.conversation, planned.cwd)
         : null;
+    const relay =
+      planned.harness === "vibe"
+        ? relayArgs(root, ports, ports.env ?? process.env, { ...planned, create })
+        : undefined;
     // Also before the join, so that a configuration that cannot be written leaves the role as it
     // was.
     const configured = served
@@ -587,6 +594,8 @@ export async function launchPlanned(
           ...(fresh && model !== undefined ? { model } : {}),
           ...(asksEffort ? { effort } : {}),
           ...(extension ? { extension } : {}),
+          ...(relay ? { relay } : {}),
+          ...(trusted ? { trusted } : {}),
           ...(forkFrom === null ? {} : { forkFrom }),
         });
     work = await ports.coordination.joinSession(planned);
@@ -636,7 +645,7 @@ export async function launchPlanned(
       : moving
         ? notSent("The session was not ready in its working directory")
         : await sendInstructions(context, name, work, context.launchReason);
-  if (live && planned.harness !== "vibe") {
+  if (live) {
     await wakeWaiting(context, planned, launched, startupMessage);
   }
   const reported: Session = {

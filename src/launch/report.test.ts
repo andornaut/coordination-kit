@@ -23,7 +23,7 @@ const report = {
       address: "ada",
       harness: "vibe",
       state: "live",
-      startupMessage: { state: "sent", nextAction: "collect it" },
+      startupMessage: { state: "sent" },
     },
     {
       name: "ada-tech",
@@ -45,7 +45,7 @@ const text = (fields: object) => causeText({ schema: 1, ok: true, ...fields } as
 const TEXT = [
   "Sessions in hub:",
   "  ada (claude, lead, pane %5): live, waits for the user's answer, busy",
-  "  ada (vibe): live, instructions sent, collect it",
+  "  ada (vibe): live, instructions sent",
   "  ada/tech (pi): blocked",
   "Output of the detached command: /s/detached-output.log",
   "Wakes: running",
