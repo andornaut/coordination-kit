@@ -394,7 +394,9 @@ describe("wake next", () => {
       return caller.errors.join("");
     };
     const words = ["--conversation", FIRST, "--client", "1", "--harness"];
-    expect(await refused(...words, "codex")).toContain("--harness must be claude, pi, pi-roam");
+    expect(await refused(...words, "codex")).toContain(
+      "--harness must be claude, grok, pi, pi-roam",
+    );
     expect(await refused(...words, "pi-roam", "--from", SECOND)).toContain("--from is only for pi");
     expect(await refused(...words, "claude", "--hold-in", "x")).toContain("an absolute path");
     expect(await refused(...words, "claude")).toContain("not run by hand");

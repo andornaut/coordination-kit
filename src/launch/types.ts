@@ -55,6 +55,7 @@ export interface SessionSettings {
   sources: { mode: string | null; remoteControl: string | null };
   claude: ModelConfig & { remoteControl: boolean };
   codex: ModelConfig;
+  grok: ModelConfig;
   pi: ModelConfig;
   /** SERVER is the name of the server that runs the Pi Roam sessions. */
   "pi-roam": ModelConfig & { server: string };
@@ -147,7 +148,7 @@ export interface Session {
   mode: PermissionMode;
   state?: SessionState;
   reason?: string;
-  /** Whether a live Claude, Codex, Vibe or Pi Roam session waits for the answer of the user. */
+  /** Whether a live Claude, Codex, Grok, Vibe or Pi Roam session waits for the answer of the user. */
   waitsForAnswer?: boolean;
   /** The problem code of a blocked session, when it has its own. */
   problemCode?: ProblemCode;
@@ -183,11 +184,15 @@ export interface Session {
   channelConfig?: string;
   /** Coordination Kit's extension for a Pi session. */
   extension?: string;
-  /** Vibe only: what starts it with the kit's relay instead of the `vibe` command. */
+  /** Vibe and Grok only: what starts it with the kit's process for its wakes, before its own command line. */
   relay?: string[];
-  /** Vibe only: the user agreed that it trusts `cwd`. */
+  /** Grok only: the socket of the leader that its window has alone; see leaderSocket. */
+  leader?: string;
+  /** Grok only: what every conversation of its window is told. */
+  rules?: string;
+  /** Vibe and Grok only: the user agreed that it trusts `cwd`. */
   trusted?: boolean;
-  /** Vibe only: whether its relay connects it to the wake service. */
+  /** Vibe and Grok only: whether that process connects it to the wake service. */
   connected?: boolean;
   /** The file of a Pi conversation that Pi has for another directory only, from which it goes on. */
   forkFrom?: string;

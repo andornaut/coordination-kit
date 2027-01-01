@@ -28,6 +28,7 @@ const workspaceDefaults: SessionSettings = {
   sources: { mode: null, remoteControl: null },
   claude: { remoteControl: false },
   codex: {},
+  grok: {},
   pi: {},
   "pi-roam": { server: "default" },
   vibe: {},
@@ -348,6 +349,7 @@ test("identity reads the permission mode from the frontend command line", () => 
   for (const [harness, matching] of [
     ["claude", "auto"],
     ["codex", "auto"],
+    ["grok", "auto"],
     ["vibe", "auto"],
     ["pi", "bypass"],
     ["pi-roam", "bypass"],
@@ -408,6 +410,37 @@ test("Vibe launch uses its native ID and supported approval mode without Remote 
     identity(socket, ["vibe-rs", "--resume", id(1), "--approval-policy", "auto-approve"])?.mode,
     "bypass",
   );
+});
+
+test("Grok gets a leader of its own, the rules, its mode, and no model or effort as an option", () => {
+  const target = {
+    name: "ops",
+    title: "ops",
+    address: "ops",
+    harness: "grok" as const,
+    mode: "auto" as const,
+    conversation: id(1),
+    cwd: root,
+    effort: "high",
+    leader: "/home/u/.grok/leader-kit-10000000.sock",
+    model: "grok-4",
+    rules: "first",
+  };
+  const args = (option: string, mode: string) => [
+    ...["grok", "--leader", "--leader-socket", target.leader, option, id(1)],
+    ...["--permission-mode", mode, "--rules", "first"],
+  ];
+  assert.deepEqual(launchArgs(target, socket), args("--resume", "auto"));
+  const fresh = { ...target, create: true, mode: "bypass" as const, trusted: true };
+  assert.deepEqual(launchArgs(fresh, socket), [
+    ...args("--session-id", "bypassPermissions"),
+    "--trust",
+  ]);
+  const found = { harness: "grok", conversation: id(1), remoteRequested: false };
+  assert.deepEqual(identity(socket, launchArgs(target, socket)), { ...found, mode: "auto" });
+  assert.equal(identity(socket, launchArgs(fresh, socket))?.mode, "bypass");
+  assert.equal(identity(socket, ["/opt/bin/grok", "agent", "leader"]), null);
+  assert.throws(() => launchArgs({ ...target, leader: undefined as never }, socket), /leader/);
 });
 
 test("a Vibe session is identified by its command line, also with a conversation that it was cleared from", () => {

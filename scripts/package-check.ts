@@ -74,7 +74,7 @@ function checkPackage(
   if (version.status !== 0 || version.stdout.trim() !== manifest.version) {
     throw new Error("package CLI version differs from package.json");
   }
-  for (const file of ["dist/connect.js", "dist/vibe.js"]) {
+  for (const file of ["dist/connect.js", "dist/grok.js", "dist/vibe.js"]) {
     if (!existsSync(join(pkg, file))) {
       throw new Error(`package ${file} is missing`);
     }

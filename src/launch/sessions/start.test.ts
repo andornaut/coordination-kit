@@ -45,6 +45,7 @@ test("start creates the first session of each role, and repeating it changes not
   for (const [harness, option] of [
     ["claude", "--session-id"],
     ["codex", "resume"],
+    ["grok", "--session-id"],
     ["vibe", "--session-id"],
     ["pi", "--session-id"],
   ]) {
@@ -648,6 +649,106 @@ test("a Vibe whose app server ended is blocked, and the next start resumes its c
   assert.match(launches().at(-1)!.at(-1)!, / vibe --resume /);
 });
 
+const GROK = ["ada", "--harness", "grok"];
+const GROK_TRUST =
+  "      Do you trust the contents of this directory?\n      /w\n\n" +
+  "      Yes, proceed      y\n      No, quit      n\n\n";
+
+test("Grok starts behind the companion of the kit, and resumes with the settings of now", async (t) => {
+  const grok = { effort: "high", model: "it's a model" };
+  const { launches, root, run, state } = workspace(t, (cwd) => [role("ada", { cwd })], {
+    harnesses: { grok },
+  });
+  const words = () => shellWords(launches().at(-1)!.at(-1)!);
+  assert.equal((await run(start, ...GROK)).code, 0);
+  const { conversation } = state.roles[0]!.sessions[0]!;
+  const all = words();
+  const shell = all.indexOf("/bin/sh");
+  assert.deepEqual(all.slice(shell + 3, shell + 8), [
+    ...["sh", process.execPath, all[shell + 5], root, JSON.stringify(grok)],
+  ]);
+  assert.match(all[shell + 5]!, /\/dist\/grok\.js$/);
+  for (const setting of [
+    `COORDINATION_KIT_GROK_SESSION_ID=${conversation}`,
+    "GROK_DISABLE_AUTOUPDATER=1",
+    "GROK_ASK_USER_QUESTION_TIMEOUT_ENABLED=false",
+  ]) {
+    assert.ok(all.includes(setting), setting);
+  }
+  const leader = join(root, "home", ".grok", `leader-kit-${conversation.slice(0, 8)}.sock`);
+  const begin = ["grok", "--leader", "--leader-socket", leader];
+  const at = all.lastIndexOf("grok");
+  assert.deepEqual(all.slice(at, at + 6), [...begin, "--session-id", conversation]);
+  assert.match(all[all.indexOf("--rules") + 1]!, /first run `.* session join`/);
+  assert.ok(!all.includes("--trust"));
+
+  assert.equal((await run(restart, ...GROK)).code, 0);
+  assert.deepEqual(words().slice(at, at + 6), [...begin, "--resume", conversation]);
+});
+
+test("Grok's question whether to trust the folder is left to the user", async (t) => {
+  const { frontend, launches, onLaunch, root, run, sent } = workspace(t, (cwd) => [
+    role("ada", { cwd }),
+  ]);
+  onLaunch((launched) => {
+    const trusted = launches().at(-1)!.at(-1)!.endsWith(" --trust");
+    launched.dialog = trusted ? null : GROK_TRUST;
+  });
+  const reason =
+    `Directory-trust prompt is waiting for the user. Ask the user whether to trust ${root}: they answer ` +
+    `in the pane, or agree to --trust ${root}. Then run session start ada --harness grok`;
+  const asked = await run(start, ...GROK);
+  const { reason: given, state } = asked.report.sessions[0];
+  assert.deepEqual([asked.code, state, given], [1, "blocked", reason]);
+  assert.deepEqual([frontend("ada").received, sent.length], [[], 0]);
+  // The next start ends the window that asks.
+  assert.equal((await run(start, ...GROK, "--trust", root)).code, 0);
+  assert.deepEqual([launches().length, sent.length], [2, 1]);
+});
+
+test("status tells a Grok that waits for the user and one without a connection", async (t) => {
+  const { frontend, ports, run, state } = workspace(t, (cwd) => [role("ada", { cwd })]);
+  const { COORDINATION_KIT_SERVICE_SOCKET } = process.env;
+  ports.env = { ...ports.env, COORDINATION_KIT_SERVICE_SOCKET };
+  await run(start, ...GROK);
+  for (const box of [
+    "  ┃  ↑/↓ navigate · y copy      Enter:submit",
+    "  ┃  3 (○) No, reject (type)",
+  ]) {
+    frontend("ada").said = box;
+    // eslint-disable-next-line no-await-in-loop
+    const [session] = (await run(readStatus, "ada")).report.sessions;
+    assert.deepEqual([session.state, session.waitsForAnswer], ["live", true]);
+  }
+  frontend("ada").said = "Enter:submit and (○) No, reject";
+  state.roles[0]!.sessions[0]!.frontend = null;
+  const { report } = await run(readStatus, "ada");
+  assert.deepEqual(
+    [report.sessions[0].waitsForAnswer, codes(report)],
+    [undefined, ["session-not-connected"]],
+  );
+  assert.match(report.problems[0].message, /several conversations open.*run session restart ada/);
+});
+
+test("Grok is stopped by a signal alone, once it is idle and its prompt is empty", async (t) => {
+  const { clock, frontend, run } = workspace(t, (cwd) => [role("ada", { cwd })]);
+  await run(start, ...GROK);
+  const grok = frontend("ada");
+  grok.busy = true;
+  const began = clock.now();
+  clock.at(began + 20_000, () => Object.assign(grok, { busy: false, draft: "SECRET" }));
+  clock.at(began + 40_000, () => Object.assign(grok, { draft: "" }));
+  const { report } = await run(stop, ...GROK);
+  assert.ok(clock.now() - began >= 40_000);
+  assert.deepEqual([report.sessions[0].endedBy, grok.received], ["sigterm", ["SIGTERM"]]);
+
+  await run(start, ...GROK);
+  Object.assign(frontend("ada"), { busy: true });
+  const now = (await run(stop, ...GROK, "--now")).report.sessions[0];
+  assert.deepEqual([now.endedBy, now.interrupted], ["sigterm", true]);
+  assert.deepEqual(frontend("ada").received, ["SIGTERM"]);
+});
+
 test("status says that a Vibe waits for the user's answer", async (t) => {
   const { frontend, run } = workspace(t, (cwd) => [role("ada", { cwd })]);
   await run(start, ...VIBE);
@@ -659,7 +760,7 @@ test("status says that a Vibe waits for the user's answer", async (t) => {
   }
 });
 
-for (const harness of ["codex", "vibe", "pi"] as const) {
+for (const harness of ["codex", "grok", "vibe", "pi"] as const) {
   test(`a ${harness} session that ends right after its launch is blocked, and the wakes stay paused`, async (t) => {
     for (const paneLeft of [true, false]) {
       const { clock, frontends, onLaunch, run, state } = workspace(t, (dir) => [

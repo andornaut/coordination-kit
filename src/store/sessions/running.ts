@@ -1,6 +1,6 @@
 // Whether a session runs: the process that holds its connection to the wake service lives (Claude, Pi
 // and Pi Roam), the Codex control socket lists its thread as loaded (Codex), or a process that opened
-// its conversation lives (Vibe, which can run without a connection). A Claude session that never connected
+// its conversation lives (Vibe and Grok, which can run without a connection). A Claude session that never connected
 // runs while its conversation exists. One that the user archived in the Claude app or in Codex counts as
 // stopped, although its process goes on until it is stopped.
 // A Codex or Pi Roam session that `session stop` ended counts as stopped until it starts or joins again.
@@ -12,6 +12,7 @@ import { userArchived } from "../../adapters/archive.ts";
 import { claudeProjectsDir, transcriptPath } from "../../adapters/claude/lineage.ts";
 import { loadedThreads } from "../../adapters/codex/rebind.ts";
 import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
+import { grokRunning } from "../../adapters/grok/session.ts";
 import { connectionLive, readConnection } from "../../adapters/shared/connection.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import { lastAct } from "../../adapters/shared/kitAct.ts";
@@ -49,7 +50,8 @@ export function claudeExists(env: NodeJS.ProcessEnv, conversation: string): bool
 /**
  * Whether a session runs: true or false, null when unknown because the Codex control socket does
  * not answer or a connection file cannot be read, or "assumed" for a Claude
- * session without a connection file whose conversation exists or cannot be looked up.
+ * session without a connection file whose conversation exists or cannot be looked up, and for a Grok window
+ * without a connection.
  */
 export type RunState = boolean | null | "assumed";
 
@@ -172,6 +174,12 @@ export async function sessionStates(
       switch (session.harness) {
         case "claude":
           return [session.name, claudeRunning(context, session)];
+        case "grok":
+          return [
+            session.name,
+            connectionLive(layout, session.name) === true ||
+              (grokRunning(context.env, session.conversation) && "assumed"),
+          ];
         case "pi":
         case "pi-roam":
           return [session.name, connectionLive(layout, session.name)];

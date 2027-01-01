@@ -50,7 +50,7 @@ async function world(t: TestContext, harness: Harness = "codex") {
 }
 
 test("tasks run beside the role's session of the harness, each at an address of its own", async (t) => {
-  for (const harness of ["claude", "codex", "pi", "pi-roam", "vibe"] as const) {
+  for (const harness of ["claude", "codex", "grok", "pi", "pi-roam", "vibe"] as const) {
     // eslint-disable-next-line no-await-in-loop
     const { addresses, bodies, frontends, launches, roam, state, task } = await world(t, harness);
     // eslint-disable-next-line no-await-in-loop
@@ -363,7 +363,7 @@ async function itemWorld(t: TestContext, harness: Harness = "codex") {
 }
 
 test("a work item gets a session at the address of its role and its ID", async (t) => {
-  for (const harness of ["claude", "codex", "pi", "pi-roam", "vibe"] as const) {
+  for (const harness of ["claude", "codex", "grok", "pi", "pi-roam", "vibe"] as const) {
     // eslint-disable-next-line no-await-in-loop
     const { addresses, bodies, frontends, roam, work } = await itemWorld(t, harness);
     // eslint-disable-next-line no-await-in-loop

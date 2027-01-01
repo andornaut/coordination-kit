@@ -2,8 +2,8 @@
 export const USE_INSTRUCTIONS = [
   "# Use Coordination Kit",
   "",
-  "Coordination Kit connects the agent sessions on this machine (Claude Code, Codex, Vibe, Pi and Pi",
-  "Roam): they exchange messages, share work and run in tmux or on a Pi Roam server. This text is for",
+  "Coordination Kit connects the agent sessions on this machine (Claude Code, Codex, Grok Build, Vibe,",
+  "Pi and Pi Roam): they exchange messages, share work and run in tmux or on a Pi Roam server. This text is for",
   "an agent without a role. If the kit gave you startup instructions, follow those, and use the exact",
   "command in them.",
   "",

@@ -191,6 +191,7 @@ test("only the first Claude session of an address reports a move problem", (t) =
     sources: { mode: null, remoteControl: null },
     claude: { remoteControl: false },
     codex: {},
+    grok: {},
     pi: {},
     "pi-roam": { server: "default" },
     vibe: {},

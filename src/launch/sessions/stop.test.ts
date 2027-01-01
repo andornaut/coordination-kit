@@ -150,6 +150,10 @@ test("the status of a turn and of a command of the user is seen, and text about 
     ["vibe", "⠋⠁ Running command… (4s Esc/Ctrl+C to interrupt)     ⌕"],
     ["vibe", "⠰⠄ Running command…\n(4s Ctrl+C to interrupt)"],
     ["vibe", "⠋⠁ Generating… (4s Esc again to interrupt)"],
+    [
+      "grok",
+      "⠸ Waiting for response… 2.0s\n ❯\n  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts\n\n",
+    ],
     ["pi", "── ⠸ Working ─────"],
     ["pi", " $ ./slow.sh\n\n ⠋ Running... (escape to cancel)"],
   ] as const) {
@@ -162,6 +166,7 @@ test("the status of a turn and of a command of the user is seen, and text about 
     ["vibe", "Printed text: (4s Esc/Ctrl+C to interrupt) just before the end"],
     ["vibe", "⏷ Ran printf (4s Esc/Ctrl+C to interrupt)\n└ Text: (4s Esc/Ctrl+C to interrupt)"],
     ["vibe", "The footer\n(4s Esc/Ctrl+C to interrupt) means that it works"],
+    ["grok", "The footer shows Ctrl+c:cancel\n  Shift+Tab:mode  │  Ctrl+x:shortcuts"],
     ["pi", "Running... (escape to cancel)"],
   ] as const) {
     assert.ok(!showsTurn(harness, text), text);

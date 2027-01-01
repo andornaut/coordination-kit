@@ -1,4 +1,6 @@
 import { claudeProjectsDir, clearChain } from "../adapters/claude/lineage.ts";
+import { openedBeside } from "../adapters/grok/session.ts";
+import { CONVERSATION_VARIABLES, GROK_VARIABLE } from "../adapters/shared/caller.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { JsonFileError } from "../core/files/durable.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
@@ -61,30 +63,22 @@ export function registryConflict(error: unknown): unknown {
  * When the caller is a Claude conversation no session has, and its transcripts prove it was
  * cleared, in one or more steps, from a session's conversation, that session moves to the new
  * conversation first, so the first command after /clear, whichever it is, acts as the session.
- * `cleared` names the conversation it moved from.
+ * So does a Grok session, when the window that the kit opened for it also has the caller's conversation
+ * open, as after a `/new` or `/fork`. `cleared` names the conversation it moved from.
  */
 export function registry(
   context: Pick<StoreServiceContext, "clock" | "env" | "layout">,
 ): Registry & { readonly cleared?: { readonly from: string } } {
   for (let attempt = 0; ; attempt++) {
     const current = readValid(context.layout);
-    const conversation = context.env.CLAUDE_CODE_SESSION_ID;
-    const found =
-      conversation === undefined || !CONVERSATION_ID_PATTERN.test(conversation)
-        ? undefined
-        : clearedClaudeSession(current, claudeProjectsDir(context.env), conversation, false);
-    // After a /resume of an earlier conversation, a background agent of the later one can still run commands.
-    if (
-      found === undefined ||
-      found.chain.length === 0 ||
-      found.session.clearedFrom?.includes(conversation!) === true
-    ) {
+    const found = clearedCaller(current, context.env);
+    if (found === undefined) {
       return current;
     }
-    const { chain, session } = found;
+    const { chain, conversation, session } = found;
     try {
       const next = updateRegistry(context.clock, context.layout, current.revision, (draft) => {
-        moveSession(draft, session.name, conversation!, { field: "clearedFrom", from: chain });
+        moveSession(draft, session.name, conversation, { field: "clearedFrom", from: chain });
       });
       return { ...next, cleared: { from: chain[0]! } };
     } catch (error) {
@@ -93,6 +87,43 @@ export function registry(
       }
     }
   }
+}
+
+/**
+ * The session that the conversation of the calling Claude or Grok was cleared from, with that
+ * `conversation` and `chain`, those between them, or undefined when nothing has to move. One that the
+ * session left never moves it back: after a `/resume`, a background agent of it can still run commands.
+ */
+function clearedCaller(current: Registry, env: NodeJS.ProcessEnv) {
+  const claude = env.CLAUDE_CODE_SESSION_ID;
+  const conversation = claude ?? env[GROK_VARIABLE];
+  if (conversation === undefined || !CONVERSATION_ID_PATTERN.test(conversation)) {
+    return undefined;
+  }
+  const found =
+    claude === undefined
+      ? clearedGrokSession(current, env, conversation)
+      : clearedClaudeSession(current, claudeProjectsDir(env), conversation, false);
+  return found === undefined ||
+    found.chain.length === 0 ||
+    found.session.clearedFrom?.includes(conversation) === true
+    ? undefined
+    : { ...found, conversation };
+}
+
+/** As `clearedClaudeSession`, by the window that the kit opened, for a conversation that no session has or had. */
+function clearedGrokSession(current: Registry, env: NodeJS.ProcessEnv, conversation: string) {
+  const find = (id: string) =>
+    current.sessions.find(
+      (session) =>
+        session.harness === "grok" &&
+        (session.conversation === id || session.clearedFrom?.includes(id) === true),
+    );
+  const launched = env[CONVERSATION_VARIABLES.grok];
+  const session = launched && find(conversation) === undefined ? find(launched) : undefined;
+  return session !== undefined && openedBeside(env, launched!, conversation)
+    ? { chain: [session.conversation], session }
+    : undefined;
 }
 
 /**

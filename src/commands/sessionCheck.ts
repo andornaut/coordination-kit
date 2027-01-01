@@ -2,6 +2,7 @@
 // harness has its conversation, whether it runs and which items it has. It sends nothing. A session
 // that does not run is not a problem.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
+import { grokExists } from "../adapters/grok/session.ts";
 import { readConnection } from "../adapters/shared/connection.ts";
 import { codexControlSocket, unansweredSocket } from "../adapters/shared/endpoints.ts";
 import { connectionPath } from "../adapters/shared/wakeFile.ts";
@@ -33,7 +34,7 @@ interface ReportedSession {
   readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
-  /** The harness has the conversation: a Claude transcript, a Codex thread, a saved Vibe one. Null when unknown. */
+  /** The harness has the conversation: a Claude transcript, a Codex thread, else a saved one. Null when unknown. */
   readonly exists: boolean | null;
   /** Whether the session runs; null when unknown. */
   readonly running: boolean | null;
@@ -67,6 +68,9 @@ async function conversationExists(
   }
   if (harness === "codex") {
     return client === null ? null : codexExists(client, conversation);
+  }
+  if (harness === "grok") {
+    return grokExists(env, conversation);
   }
   // Pi keeps a session's file only after its first turn, so a missing one says nothing.
   return harness === "vibe" ? vibeExists(env, conversation) : null;

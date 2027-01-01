@@ -93,6 +93,11 @@ describe("validateConfig", () => {
       [{ plan: { harness: "codex" } }, "/projects/dogs/plan/harness: unknown key"],
       [{ pr: { required: "yes" } }, "/projects/dogs/pr/required: must be a boolean"],
       [{ review: { required: 1 } }, "/projects/dogs/review/required: must be a boolean"],
+      [
+        { review: { harness: "grok" } },
+        "/projects/dogs/review/harness: grok cannot review: with a Cursor sign-in, Grok Build refuses " +
+          "--json-schema, which the report needs. Use one of claude, codex, pi-roam",
+      ],
     ] as const) {
       expect(() => dogs(settings)).toThrow(problem);
     }

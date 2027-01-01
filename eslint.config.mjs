@@ -18,6 +18,7 @@ const TEST_HELPERS = [
   "src/core/testFixtures.ts",
   "src/core/testSetup.ts",
   "src/launch/testing/*.ts",
+  "src/service/testService.ts",
 ];
 const CYCLE_FILES = [
   "src/**/*.ts",

@@ -37,6 +37,7 @@ interface LaunchConfig {
   readonly harnesses: {
     readonly claude: ModelConfig & { readonly remoteControl: boolean };
     readonly codex: ModelConfig;
+    readonly grok: ModelConfig;
     readonly pi: ModelConfig;
     readonly "pi-roam": ModelConfig & { readonly server: string };
     readonly vibe: ModelConfig;
@@ -107,7 +108,13 @@ export function checkReview(
     owner === "project"
       ? checkRequirement(issues, at, keys, value)
       : section(issues, at, keys, value);
-  if (review.harness !== undefined) {
+  if (review.harness === "grok") {
+    issues.add(
+      `${at}/harness`,
+      "grok cannot review: with a Cursor sign-in, Grok Build refuses --json-schema, which the report needs. " +
+        `Use one of ${REVIEWERS.join(", ")}`,
+    );
+  } else if (review.harness !== undefined) {
     checkEnum(issues, `${at}/harness`, REVIEWERS, review.harness);
   }
   if (review.prompt !== undefined) {
@@ -146,9 +153,9 @@ export function checkLaunch(
     checkEnum(issues, `${at}/mode`, ["auto", "bypass"], mode);
   }
 
-  const names = ["claude", "codex", "pi", "pi-roam", "vibe"];
+  const names = ["claude", "codex", "grok", "pi", "pi-roam", "vibe"];
   const harnesses = section(issues, `${at}/harnesses`, names, launch.harnesses);
-  for (const harness of ["codex", "pi", "vibe"]) {
+  for (const harness of ["codex", "grok", "pi", "vibe"]) {
     checkHarness(issues, harness, [], harnesses);
   }
   const { remoteControl } = checkHarness(issues, "claude", ["remoteControl"], harnesses);
@@ -196,6 +203,7 @@ export function launchSettings(
     harnesses: {
       claude: { remoteControl: false, ...userHarnesses.claude, ...ownHarnesses.claude },
       codex: { ...userHarnesses.codex, ...ownHarnesses.codex },
+      grok: { ...userHarnesses.grok, ...ownHarnesses.grok },
       pi: { ...userHarnesses.pi, ...ownHarnesses.pi },
       "pi-roam": {
         server: "default",

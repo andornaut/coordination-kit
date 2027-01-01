@@ -13,7 +13,7 @@ import {
   Issues,
 } from "../core/validate.ts";
 
-export const HARNESSES = ["claude", "codex", "pi", "pi-roam", "vibe"] as const;
+export const HARNESSES = ["claude", "codex", "grok", "pi", "pi-roam", "vibe"] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 /**
@@ -43,7 +43,7 @@ export interface SessionRecord {
   readonly conversation: string;
   readonly joinedAt: string;
   /**
-   * The conversations a session was cleared from by proven rebinds (Claude /clear, Vibe /clear,
+   * The conversations a session was cleared from by proven rebinds (Claude and Vibe /clear, Grok and
    * Pi /new), oldest first, at most LINEAGE_DEPTH. Absent means none.
    */
   readonly clearedFrom?: readonly string[];

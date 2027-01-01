@@ -12,6 +12,7 @@ import { errorMessage } from "../../core/errors.ts";
 import { clearedCommand, moveProblem, writeLaunchSettings } from "../claude/launch.ts";
 import { installCodexPaneHook, type PaneHook, setCodexThreadShort } from "../codex/pane.ts";
 import type { Work } from "../coordination.ts";
+import { grokLaunch } from "../grok/companion.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
 import { startupInstructions } from "../instructions/startupInstructions.ts";
 import {
@@ -181,6 +182,12 @@ function launchCommand(session: Session, socket: ControlSocket, root: string): s
     ...{
       claude: control,
       codex: control,
+      grok: [
+        `COORDINATION_KIT_WORKSPACE=${root}`,
+        `${CONVERSATION_VARIABLES.grok}=${session.conversation}`,
+        "GROK_DISABLE_AUTOUPDATER=1",
+        "GROK_ASK_USER_QUESTION_TIMEOUT_ENABLED=false",
+      ],
       vibe: [
         `COORDINATION_KIT_WORKSPACE=${root}`,
         `${CONVERSATION_VARIABLES.vibe}=${session.conversation}`,
@@ -466,7 +473,7 @@ interface LaunchRequest {
   /** Whether the conversation is new, also one of Codex, which exists before its launch. */
   fresh?: boolean;
   name: string;
-  /** Whether the user agreed that Vibe trusts the working directory. */
+  /** Whether the user agreed that Grok or Vibe trusts the working directory. */
   trusted?: boolean;
   /** Wait for the launched session, when that takes more than its process. */
   settle?: () => Promise<Session | undefined>;
@@ -584,6 +591,8 @@ export async function launchPlanned(
       planned.harness === "vibe"
         ? relayArgs(root, ports, ports.env ?? process.env, { ...planned, create })
         : undefined;
+    const grok =
+      planned.harness === "grok" ? grokLaunch(root, ports, planned, settings.grok) : undefined;
     // Also before the join, so that a configuration that cannot be written leaves the role as it
     // was.
     const configured = served
@@ -595,6 +604,7 @@ export async function launchPlanned(
           ...(asksEffort ? { effort } : {}),
           ...(extension ? { extension } : {}),
           ...(relay ? { relay } : {}),
+          ...grok,
           ...(trusted ? { trusted } : {}),
           ...(forkFrom === null ? {} : { forkFrom }),
         });

@@ -4,6 +4,7 @@
 // --work it creates one session and gives it a one-off task or a work item.
 import { randomUUID } from "node:crypto";
 
+import { grokExists } from "../../adapters/grok/session.ts";
 import { vibeInstallation } from "../../adapters/vibe/installation.ts";
 import { vibeExists } from "../../adapters/vibe/session.ts";
 import {
@@ -66,10 +67,11 @@ import type {
   StartResult,
   WorkspaceSettings,
 } from "../types.ts";
-import { failedVibe, settleVibe, unconnectedProblems } from "../vibe/start.ts";
+import { opening } from "../vibe/start.ts";
 import { workspaceLayout } from "../workspace.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
 import { archivedWarnings, startableSessions } from "./archived.ts";
+import { failedLaunch, settleConnected, unconnectedProblems } from "./connection.ts";
 import { observeCurrent, type SessionContext, sessionContext } from "./context.ts";
 import {
   CODEX_NOT_IDLE,
@@ -113,7 +115,8 @@ async function startSession(
     return { ...label, state: "blocked", reason: decision.reason };
   }
   const { create } = decision;
-  const trusted = harness === "vibe" && trust.covers(entry.cwd);
+  const beside = harness === "grok" || harness === "vibe";
+  const trusted = beside && trust.covers(entry.cwd);
   let session: Session;
   try {
     if (harness === "claude") {
@@ -130,7 +133,7 @@ async function startSession(
     if (harness === "pi") {
       await settlePi(context, name, trust, true);
     }
-    if (harness === "vibe" && failedVibe(context, name, trusted)) {
+    if (beside && failedLaunch(context, name, trusted)) {
       // Nothing runs in it, and a launch opens the conversation again.
       await stopSessions(context, [name], true);
     }
@@ -141,7 +144,9 @@ async function startSession(
       trusted,
       ...(harness === "pi" ? { settle: () => settlePi(context, name, trust) } : {}),
       ...(harness === "pi-roam" ? { settle: () => settlePiRoam(context, name) } : {}),
-      ...(harness === "vibe" ? { settle: () => settleVibe(context, name) } : {}),
+      ...(beside
+        ? { settle: () => settleConnected(context, name, harness === "vibe" ? opening : undefined) }
+        : {}),
     });
   } catch (error) {
     const problemCode = problemCodeOf(error);
@@ -495,6 +500,7 @@ function trustDirectories(sessionList: SessionList, address: string, harness: Ha
   return {
     claude: [sessionList.root, cwd],
     codex: codexDirectories(sessionList, address),
+    grok: [cwd],
     vibe: [cwd],
     pi: [cwd],
     "pi-roam": [],
@@ -746,12 +752,14 @@ function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequ
     );
   const existing = select(before);
   const context = sessionContext(ports, settings, before);
-  // A Vibe session that never opened its conversation has no model to keep.
+  // A Grok or Vibe session that never opened its conversation has no model to keep.
   const unopened = existing.filter(
     ({ conversation, harness, name }) =>
-      harness === "vibe" &&
-      vibeExists(ports.env ?? process.env, conversation) === false &&
-      (context.observe(name)?.state !== "live" || failedVibe(context, name, true)),
+      (harness === "grok" ? grokExists : harness === "vibe" ? vibeExists : null)?.(
+        ports.env ?? process.env,
+        conversation,
+      ) === false &&
+      (context.observe(name)?.state !== "live" || failedLaunch(context, name, true)),
   );
   const kept = filled.filter((address) => !unopened.some((entry) => entry.address === address));
   const created = createdSettings(settings, request, kept);

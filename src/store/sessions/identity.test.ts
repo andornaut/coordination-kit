@@ -148,3 +148,17 @@ describe("identifyCaller for a Codex child thread", () => {
     ).toThrow("caller-unbound");
   });
 });
+
+describe("sessionOf in Grok's shell", () => {
+  const [LAUNCHED, SUBAGENT] = ["launched", "subagent"];
+
+  it("counts the session of the launch, and Grok's own variable in a Grok that the user opened", () => {
+    const own = { GROK_SESSION_ID: SUBAGENT };
+    expect(sessionOf(own)).toEqual({ conversation: SUBAGENT, harness: "grok" });
+    const env = { ...own, COORDINATION_KIT_GROK_SESSION_ID: LAUNCHED };
+    expect(sessionOf(env)).toEqual({ conversation: LAUNCHED, harness: "grok" });
+    expect(sessionOf({ ...env, VIBE_SESSION: "1" })?.harness).toBe("grok");
+    expect(() => sessionOf({ ...env, CODEX_THREAD_ID: "codex" })).toThrow("caller-ambiguous");
+    expect(withoutCaller({ ...env, HOME: "/" })).toEqual({ HOME: "/" });
+  });
+});

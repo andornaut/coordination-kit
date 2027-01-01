@@ -2,12 +2,11 @@
 // as dist/connect.js. It holds the session's connection to the wake service and passes each notice
 // on as a channel notification. It has no logic of its own, since it runs the code that Claude
 // started for as long as the session lives.
-import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
 
-import { commandEnv, type Notice, subscribe } from "../extensions/pi-roam/service.ts";
+import { type Notice, subscribe } from "../extensions/pi-roam/service.ts";
 import { initializeResult, wakeNotification } from "./adapters/claude/protocol.ts";
+import { cliBeside, sessionSubscription } from "./adapters/shared/subscription.ts";
 import { command } from "./core/cli/command.ts";
 
 const [root, ...options] = process.argv.slice(2);
@@ -16,7 +15,7 @@ if (root === undefined || !conversation) {
   process.stderr.write("coordination-kit: Claude Code starts this for a session of a workspace\n");
   process.exit(2);
 }
-const cli = join(dirname(fileURLToPath(import.meta.url)), "cli.js");
+const cli = cliBeside(import.meta.url);
 const listCommand = command(cli, root, "msg list");
 
 const send = (message: object): void => {
@@ -36,25 +35,7 @@ const notify = (notice: Notice): void => {
 };
 
 const { close } = subscribe(
-  {
-    command: [
-      process.execPath,
-      cli,
-      "--workspace",
-      root,
-      "wake",
-      "next",
-      "--harness",
-      "claude",
-      "--conversation",
-      conversation,
-      "--client",
-      String(process.pid),
-      ...options,
-    ],
-    cwd: root,
-    env: commandEnv(),
-  },
+  sessionSubscription(cli, root, "claude", conversation, options),
   notify,
 );
 

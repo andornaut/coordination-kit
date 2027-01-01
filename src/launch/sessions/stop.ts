@@ -15,6 +15,7 @@ import {
   workspaceDk,
 } from "../delivery/deliveryRunner.ts";
 import { viewEditor } from "../panes/editor.ts";
+import { grokScreen } from "../panes/grok.ts";
 import { namePrompt } from "../panes/prompt.ts";
 import { sendKeys } from "../panes/tmux.ts";
 import { piRoam } from "../pi/roam.ts";
@@ -56,7 +57,7 @@ export interface StopResult extends Pick<Session, "address" | "harness" | "name"
   endedBy?: "exit" | "sigterm" | "sigkill" | "archive";
   /** `--now` interrupted a turn. */
   interrupted?: true;
-  /** With `--now`, the prompt of Claude, Codex or Pi held text that was not submitted. */
+  /** With `--now`, the prompt of Claude, Codex, Grok or Pi held text that was not submitted. */
   draftLost?: true;
   reason?: string | undefined;
   /** The pane that the session left was closed, and with it its window unless that has other panes. */
@@ -92,7 +93,8 @@ function show({ ports }: SessionContext, { harness, pane }: Session): Shown {
       return { busy: showsTurn(harness, text), draft: draft === true, dialog: draft === null };
     }
     const text = ports.tmux(["capture-pane", "-p", "-t", pane]);
-    return { busy: showsTurn(harness, text), draft: false, dialog: false };
+    const draft = harness === "grok" && grokScreen(text).draft;
+    return { busy: showsTurn(harness, text), draft, dialog: false };
   } catch {
     return { busy: false, draft: false, dialog: false };
   }
@@ -248,14 +250,14 @@ class Stopper {
     }
     const { busy, dialog, draft } = show(this.#context, session);
     const { conversation } = frontend;
-    if (session.harness === "pi" && !this.#now && (busy || draft)) {
+    // Both end cleanly on SIGTERM. Pi's exit keys depend on the user's key bindings, and the kit presses no
+    // key in Grok.
+    const keyless = session.harness === "grok" || session.harness === "pi";
+    if (keyless && !this.#now && (busy || draft)) {
       return null;
     }
-    // Pi's exit keys depend on the user's key bindings, and it ends cleanly on SIGTERM.
     const exited =
-      session.pane && session.harness !== "pi"
-        ? await this.#exit(session, !busy && !draft && !dialog)
-        : null;
+      session.pane && !keyless ? await this.#exit(session, !busy && !draft && !dialog) : null;
     if (exited === "resumed") {
       return null;
     }

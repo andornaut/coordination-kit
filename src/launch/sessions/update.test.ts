@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { test, vi } from "vitest";
@@ -46,6 +53,32 @@ test("a start and a restart first update the harnesses that they launch", async 
   writeUserConfig({ autoUpdate: false });
   await run(restart, "ada", "--harness", "claude");
   assert.deepEqual(updated, []);
+});
+
+test("Grok is not updated while a window of the kit runs", async (t) => {
+  const { ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
+  const updated: Harness[] = [];
+  ports.updateHarness = async (harness) => {
+    updated.push(harness);
+  };
+  // The name of the file that is run is the name of the process.
+  const program = join(scratchDirectory("ck-grok-"), "grok");
+  symlinkSync("/bin/sh", program);
+  const args = [
+    "-c",
+    "echo ready; read _",
+    "grok",
+    "--leader-socket",
+    "/h/leader-kit-10000000.sock",
+  ];
+  const child = spawn(program, args, { stdio: ["pipe", "pipe", "inherit"] });
+  await once(child.stdout, "data");
+  await run(start, "--harness", "grok");
+  assert.deepEqual(updated, []);
+  child.stdin.end();
+  await once(child, "exit");
+  await run(restart, "ada");
+  assert.deepEqual(updated, ["grok"]);
 });
 
 test("a start that is refused updates nothing", async (t) => {

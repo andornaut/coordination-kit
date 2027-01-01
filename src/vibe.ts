@@ -4,10 +4,9 @@
 // on, and it then gives up the wakes of this process. Sign-in data passes through it, so it writes
 // nothing anywhere.
 import { spawn } from "node:child_process";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { commandEnv, subscribe } from "../extensions/pi-roam/service.ts";
+import { subscribe } from "../extensions/pi-roam/service.ts";
+import { cliBeside, sessionSubscription } from "./adapters/shared/subscription.ts";
 
 interface Message {
   readonly id?: unknown;
@@ -81,6 +80,8 @@ function serve(args: string[]) {
 let connection: { readonly close: () => void } | undefined;
 /** The text of the notice that the session did not get yet; a later one covers it. */
 let waiting: string | undefined;
+/** The conversation that does not have its title yet. */
+let unnamed: string | undefined;
 /** Whether the wakes of this process ended. */
 let ended = false;
 let requests = 0;
@@ -117,9 +118,19 @@ function request(method: string, params: object): void {
   child.stdin.write(`${JSON.stringify(message)}\n`);
 }
 
-/** Give the session the notice that waits, unless the window is about to show another conversation. */
+/**
+ * Give the conversation its title, and the session the notice that waits, unless the window is about to show
+ * another conversation. Nothing goes into a line that the window sent only in part.
+ */
 function deliver(): void {
-  if (waiting === undefined || asked.size > 0 || !between || !isOwn()) {
+  if (!between) {
+    return;
+  }
+  if (unnamed !== undefined) {
+    request("session/rename", { sessionId: unnamed, title });
+    unnamed = undefined;
+  }
+  if (waiting === undefined || asked.size > 0 || !isOwn()) {
     return;
   }
   const text = waiting;
@@ -139,30 +150,11 @@ function connect(): void {
     disconnect();
     return;
   }
-  connection ??= subscribe(
-    {
-      command: [
-        process.execPath,
-        join(dirname(fileURLToPath(import.meta.url)), "cli.js"),
-        "--workspace",
-        root!,
-        "wake",
-        "next",
-        "--harness",
-        "vibe",
-        "--conversation",
-        conversation!,
-        "--client",
-        String(process.pid),
-      ],
-      cwd: root!,
-      env: commandEnv(),
-    },
-    ({ text }) => {
-      waiting = text;
-      look(deliver);
-    },
-  );
+  const cli = cliBeside(import.meta.url);
+  connection ??= subscribe(sessionSubscription(cli, root!, "vibe", conversation!), ({ text }) => {
+    waiting = text;
+    look(deliver);
+  });
 }
 
 /** Calls EACH with every whole line of a stream, without its newline. */
@@ -216,7 +208,7 @@ const fromServer = lines((line) => {
     open = opened;
     connect();
     if (first && title !== undefined && isOwn()) {
-      request("session/rename", { sessionId: open, title });
+      unnamed = open;
     }
   }
   deliver();

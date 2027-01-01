@@ -20,6 +20,7 @@ test("the settings of a root are those of its launch key", (t) => {
   assert.deepEqual(readWorkspaceSettings(root), {
     claude: { remoteControl: true },
     codex: {},
+    grok: {},
     deliveryManaged: false,
     deliveryNotify: ["ada"],
     mode: "auto",

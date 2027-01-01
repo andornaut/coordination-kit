@@ -1,0 +1,178 @@
+// The companion of a Grok session, built as dist/grok.js: a process that `session start` runs beside the
+// window, as a child of Grok. It connects the session to the wake service, and gives it each notice through a
+// second window that it opens unseen on the leader of the first, with the notice as its launch argument.
+// Grok queues that behind a running turn or an open question. Nothing here presses a key, because a key
+// can answer a question that opens at that moment. It ends with the window, and writes nothing anywhere.
+import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+
+import { type Notice, subscribe } from "../extensions/pi-roam/service.ts";
+import { grokConfig } from "./adapters/grok/config.ts";
+import { openConversations } from "./adapters/grok/session.ts";
+import { commandFile } from "./adapters/shared/commandFile.ts";
+import { optionValue, processIdentity } from "./adapters/shared/process.ts";
+import { cliBeside, sessionSubscription } from "./adapters/shared/subscription.ts";
+
+/** How often the companion looks which conversations the window has open. */
+const LOOK_MS = 1_000;
+/** How often it looks whether the second window opened the conversation, and for how long. */
+const POLL_MS = 50;
+const ATTACH_MS = 10_000;
+/** How long the second window then stays. Grok has the notice after about 10 ms. */
+const SETTLE_MS = 2_000;
+/**
+ * Ends a second window whose companion died. Only SIGKILL leaves a question open that waits in the first
+ * window: Grok answers it as cancelled when a window ends in any other way.
+ */
+const SECOND = '(sleep 30; kill -9 $$) </dev/null >/dev/null 2>&1 & exec "$@"';
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((done) => {
+    setTimeout(done, ms);
+  });
+
+/** Serve the window with the process PID, which was launched with the command line ARGV in ROOT. */
+function accompany(pid: number, root: string, argv: readonly string[]): void {
+  const window = processIdentity(pid);
+  const file = commandFile(process.env, "grok");
+  const leader = optionValue(argv, "--leader-socket");
+  const mode = optionValue(argv, "--permission-mode");
+  if (window === null || file === null || leader === undefined || mode === undefined) {
+    return;
+  }
+  // The version of the window: an update replaces what `grok` links to.
+  const grok = realpathSync(file);
+  const cli = cliBeside(import.meta.url);
+  let connection: { readonly close: () => void; readonly conversation: string } | undefined;
+  /** The notice to give next; a later one covers it. */
+  let waiting: Notice | undefined;
+  /** The last notice that was tried. It can have arrived also when that is not known. */
+  let tried: number | undefined;
+  let second: { readonly pid: number; readonly startTime: string } | undefined;
+  let giving = false;
+  /** A notice did not arrive, so the wakes of this window ended. */
+  let over = false;
+  let windows = 0;
+
+  const isOpen = (): boolean => processIdentity(pid)?.startTime === window.startTime;
+  const conversations = (of: number): string[] =>
+    openConversations(process.env)
+      .filter((open) => open.pid === of)
+      .map(({ conversation }) => conversation);
+
+  /** The one conversation that the window has open. With several, which one it shows is unknown. */
+  const shown = (): string | undefined => {
+    const [conversation, ...others] = conversations(pid);
+    return others.length === 0 ? conversation : undefined;
+  };
+
+  const disconnect = (): void => {
+    connection?.close();
+    connection = undefined;
+    waiting = undefined;
+  };
+
+  const endSecond = (): void => {
+    if (second !== undefined && processIdentity(second.pid)?.startTime === second.startTime) {
+      process.kill(second.pid, "SIGKILL");
+    }
+    second = undefined;
+  };
+
+  const end = (): void => {
+    endSecond();
+    process.exit(0);
+  };
+
+  /** Give the window the notice TEXT for CONVERSATION. False when it was not sent. */
+  const give = async (conversation: string, text: string): Promise<boolean> => {
+    windows += 1;
+    const env = { ...process.env };
+    delete env.TMUX;
+    const args = ["--leader", "--leader-socket", leader, "--resume", conversation];
+    // A tmux server of its own for each window, which ends with it.
+    const server = ["-L", `coordination-kit-grok-${process.pid}-${windows}`, "-f", "/dev/null"];
+    const started = Number(
+      execFileSync(
+        "tmux",
+        [
+          ...[...server, "new-session", "-d", "-P", "-F", "#{pane_pid}", "-x", "120", "-y", "40"],
+          ...["/bin/sh", "-c", SECOND, "sh", grok, ...args, "--permission-mode", mode, text],
+        ],
+        { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"], timeout: ATTACH_MS },
+      ),
+    );
+    second = processIdentity(started) ?? undefined;
+    const deadline = Date.now() + ATTACH_MS;
+    while (!conversations(started).includes(conversation)) {
+      if (second === undefined || Date.now() >= deadline) {
+        return false;
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await wait(POLL_MS);
+    }
+    await wait(SETTLE_MS);
+    return true;
+  };
+
+  const deliver = async (): Promise<void> => {
+    if (giving) {
+      return;
+    }
+    giving = true;
+    while (waiting !== undefined) {
+      const { seq, text } = waiting;
+      const conversation = shown();
+      waiting = undefined;
+      // The next look closes the connection, and the one after it gets the notice again.
+      if (conversation === connection?.conversation && conversation !== undefined) {
+        tried = seq;
+        // eslint-disable-next-line no-await-in-loop
+        over = !(await give(conversation, text).catch(() => false));
+        endSecond();
+        if (over) {
+          disconnect();
+        }
+      }
+    }
+    giving = false;
+  };
+
+  const look = (): void => {
+    if (!isOpen()) {
+      end();
+    }
+    const conversation = over ? undefined : shown();
+    if (conversation === connection?.conversation) {
+      return;
+    }
+    disconnect();
+    if (conversation !== undefined) {
+      const own = subscribe(
+        sessionSubscription(cli, root, "grok", conversation),
+        (notice: Notice) => {
+          if (notice.seq !== tried) {
+            waiting = notice;
+            void deliver();
+          }
+        },
+      );
+      connection = { close: own.close, conversation };
+    }
+  };
+
+  for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"] as const) {
+    process.on(signal, end);
+  }
+  setInterval(look, LOOK_MS);
+}
+
+const [what, first, root, ...argv] = process.argv.slice(2);
+if (what === "config" && first !== undefined) {
+  process.stdout.write(grokConfig(process.env, JSON.parse(first) as object));
+} else if (what === "wake" && root !== undefined) {
+  accompany(Number(first), root, argv);
+} else {
+  process.stderr.write("coordination-kit: session start starts this for a Grok session\n");
+  process.exitCode = 2;
+}

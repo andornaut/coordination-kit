@@ -178,7 +178,7 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
             conversation,
             exists:
               ["pi", "pi-roam"].includes(harness) ||
-              (harness === "vibe" && code === undefined) ||
+              (["grok", "vibe"].includes(harness) && code === undefined) ||
               code === "codex-socket-unavailable"
                 ? null
                 : code === undefined,

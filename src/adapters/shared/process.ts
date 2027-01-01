@@ -20,7 +20,7 @@ export interface ProcessIdentity {
  */
 export function macName({ argv, executable }: MacProcess): string {
   const name = argv[0]?.split("/").at(-1);
-  return name !== undefined && ["claude", "codex", "pi", "vibe-rs"].includes(name)
+  return name !== undefined && ["claude", "codex", "grok", "pi", "vibe-rs"].includes(name)
     ? name
     : executable;
 }
@@ -64,6 +64,18 @@ export function processIdentity(pid: number): ProcessIdentity | null {
   return isMac ? macIdentity(macProcesses(pid)[0]) : linuxIdentity(pid);
 }
 
+/** The command line of the process `pid`, empty when it has ended. */
+export function commandLine(pid: number): string[] {
+  if (isMac) {
+    return macProcesses(pid)[0]?.argv ?? [];
+  }
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 /** The command line of each process that goes by `name`. */
 export function commandLines(name: string): string[][] {
   if (isMac) {
@@ -73,14 +85,7 @@ export function commandLines(name: string): string[][] {
   }
   return readdirSync("/proc")
     .filter((entry) => /^\d+$/u.test(entry) && linuxIdentity(Number(entry))?.comm === name)
-    .flatMap((pid) => {
-      try {
-        return [readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean)];
-      } catch {
-        // It ended meanwhile.
-        return [];
-      }
-    });
+    .map((pid) => commandLine(Number(pid)));
 }
 
 /** The value of `option` in `argv`, given as `OPTION VALUE` or `OPTION=VALUE`. */

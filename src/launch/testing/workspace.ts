@@ -48,7 +48,7 @@ export class Frontend {
   closed = false;
   /** A turn runs. */
   busy = false;
-  /** What Vibe shows below its banner. */
+  /** What Grok or Vibe shows above its prompt. */
   said = "";
   /** A background job of Claude runs. */
   job = false;
@@ -115,6 +115,14 @@ export class Frontend {
       const text = this.draft || "\u001b[2mAsk Codex to do anything\u001b[0m";
       return this.dialog ?? ["Welcome", status, rule, `› ${text}`, rule, "  ~/ada"].join("\n");
     }
+    if (this.process.harness === "grok") {
+      const keys = this.busy
+        ? "Shift+Tab:mode  │  Ctrl+c:cancel"
+        : this.draft
+          ? "Enter:send  │  Shift+Tab:mode"
+          : "Shift+Tab:mode";
+      return this.dialog ?? [this.said, "╭───╮", `│ ❯ ${this.draft} │`, "╰───╯", keys].join("\n");
+    }
     if (this.process.harness === "vibe") {
       const rule = "─".repeat(WIDTH);
       const banner = "   ⠸⠤⠤⠤⠭⠦⠵⠬⠆  Type /help for more information";
@@ -142,7 +150,9 @@ const frontendArgs = (command: string): string[] => {
     // Vibe with the relay of the kit.
     return ["vibe", ...words.slice(words.indexOf("--") + 1)];
   }
-  return words.slice(words.findIndex((word) => ["claude", "codex", "pi", "vibe"].includes(word)));
+  return words.slice(
+    words.findIndex((word) => ["claude", "codex", "grok", "pi", "vibe"].includes(word)),
+  );
 };
 
 /**
@@ -202,8 +212,8 @@ export function workspace(
     } else {
       frontends[at] = frontend;
     }
-    if (found.harness === "pi" || found.harness === "vibe") {
-      // The Pi extension or the relay of Vibe records the session.
+    if (["grok", "pi", "vibe"].includes(found.harness)) {
+      // The Pi extension, the companion of Grok or the relay of Vibe records the session.
       const conversation = found.conversation ?? argv[argv.indexOf("--session-id") + 1];
       const member = state.roles
         .flatMap(({ sessions }) => sessions)

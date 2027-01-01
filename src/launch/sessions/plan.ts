@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { grokConversation } from "../../adapters/grok/session.ts";
 import type { ControlSocket } from "../../adapters/shared/endpoints.ts";
 import { optionValue } from "../../adapters/shared/process.ts";
 import { vibeConversation } from "../../adapters/vibe/session.ts";
@@ -78,6 +79,10 @@ type LaunchTarget = Pick<
 const MODE_ARGS: Record<Exclude<Harness, "pi" | "pi-roam">, Record<PermissionMode, string[]>> = {
   claude: { bypass: ["--dangerously-skip-permissions"], auto: ["--permission-mode", "auto"] },
   codex: { bypass: ["--dangerously-bypass-approvals-and-sandbox"], auto: ["--approve-for-me"] },
+  grok: {
+    bypass: ["--permission-mode", "bypassPermissions"],
+    auto: ["--permission-mode", "auto"],
+  },
   vibe: {
     bypass: ["--approval-policy", "auto-approve"],
     auto: ["--approval-policy", "smart-approve"],
@@ -116,6 +121,22 @@ export function launchArgs(session: LaunchTarget, socket: ControlSocket): string
       "-C",
       session.cwd,
       session.conversation,
+    ];
+  }
+  if (session.harness === "grok") {
+    if (session.leader === undefined || session.rules === undefined) {
+      throw new Error(
+        `${sessionLabel(session)}: Grok needs a leader of its own and the rules of the kit`,
+      );
+    }
+    // The model and the effort are in GROK_CONFIG: the options would change the user's defaults.
+    return [
+      ...(session.relay ?? []),
+      ...["grok", "--leader", "--leader-socket", session.leader],
+      ...[session.create ? "--session-id" : "--resume", session.conversation],
+      ...MODE_ARGS.grok[session.mode],
+      ...["--rules", session.rules],
+      ...(session.trusted ? ["--trust"] : []),
     ];
   }
   if (session.harness === "vibe") {
@@ -288,6 +309,18 @@ export function identity(socket: ControlSocket, argv: string[]): FrontendIdentit
           ),
         }
       : null;
+  }
+  if (binary === "grok") {
+    const conversation = grokConversation(argv);
+    const permission = optionValue(argv, "--permission-mode");
+    return conversation === null
+      ? null
+      : {
+          harness: "grok",
+          conversation,
+          remoteRequested: false,
+          mode: requestedMode(permission === "bypassPermissions", permission === "auto"),
+        };
   }
   if (binary === "vibe" || binary === "vibe-rs") {
     const conversation = vibeConversation(argv);
@@ -605,7 +638,7 @@ function planSession(
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     ...(harness === "claude" && settings.claude.remoteControl ? { remoteControl: true } : {}),
     mode: harnessMode(settings, harness),
-    ...(harness === "vibe" ? { connected: entry.frontend !== null } : {}),
+    ...(harness === "grok" || harness === "vibe" ? { connected: entry.frontend !== null } : {}),
     ...result,
     ...(verified && frontend?.pid !== undefined
       ? {

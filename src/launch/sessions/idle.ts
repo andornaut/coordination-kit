@@ -6,7 +6,8 @@ import { errorMessage } from "../../core/errors.ts";
 import { idleObstacle, viewPane } from "../claude/pane.ts";
 import { codexThreadGroup } from "../codex/grouping.ts";
 import { editorObstacle, viewEditor } from "../panes/editor.ts";
-import { classifyPane, PROMPT_REASONS, vibeWaits } from "../panes/prompt.ts";
+import { grokScreen } from "../panes/grok.ts";
+import { classifyPane, PROMPT_REASONS, showsQuestion } from "../panes/prompt.ts";
 import { COPY_MODE, readScreen } from "../panes/screen.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type { Ports, Session, WorkspaceSettings } from "../types.ts";
@@ -30,13 +31,15 @@ const BUSY = "The session is busy";
  * Whether the pane TEXT of a session of HARNESS, other than Claude, shows a running turn or a command that
  * the user runs with `!`: `(4s • esc to interrupt)` in Codex, `(4s Esc/Ctrl+C to interrupt)` in Vibe, and in
  * Pi its editor's rule for a turn and `⠋ Running... (escape to cancel)` for a command. All follow a sign that
- * moves, which a quote in the conversation lacks.
+ * moves, which a quote in the conversation lacks. Grok names the key that cancels it in its last line.
  */
 export const showsTurn = (harness: string, text: string): boolean =>
-  (harness === "pi"
-    ? /^(?:─+ \S Working ─|\s*[\u2800-\u28FF] Running\.\.\. \()/mu
-    : /^\s*[•◦\u2800-\u28FF]{1,2} .*\s*\(\d[^()]*\b(?:esc|ctrl\+c)(?: again)? to\s+interrupt\)/imu
-  ).test(text);
+  harness === "grok"
+    ? grokScreen(text).busy
+    : (harness === "pi"
+        ? /^(?:─+ \S Working ─|\s*[\u2800-\u28FF] Running\.\.\. \()/mu
+        : /^\s*[•◦\u2800-\u28FF]{1,2} .*\s*\(\d[^()]*\b(?:esc|ctrl\+c)(?: again)? to\s+interrupt\)/imu
+      ).test(text);
 
 /** Why the prompt that PANE shows keeps its session busy, or null without one. */
 function promptShown(text: string): string | null {
@@ -76,8 +79,11 @@ function paneReason(
     if (copyMode) {
       return COPY_MODE;
     }
-    if (harness === "vibe" && vibeWaits(text)) {
+    if ((harness === "grok" || harness === "vibe") && showsQuestion(harness, text)) {
       return PROMPT_REASONS.question;
+    }
+    if (harness === "grok" && grokScreen(text).draft) {
+      return "Grok's prompt holds a draft, which this command does not clear";
     }
     return showsTurn(harness, text) ? BUSY : prompt(text);
   } catch (error) {

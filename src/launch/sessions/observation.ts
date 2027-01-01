@@ -37,7 +37,7 @@ function processField<T>(path: string, read: () => T): T | null | undefined {
 
 /** The harness whose frontend goes by the name NAME. */
 const harnessOf = (name: string): string | null =>
-  name === "vibe-rs" ? "vibe" : ["claude", "codex", "pi"].includes(name) ? name : null;
+  name === "vibe-rs" ? "vibe" : ["claude", "codex", "grok", "pi"].includes(name) ? name : null;
 
 export function processes(proc: string, socket: ControlSocket): ProcessInfo[] {
   const all: ProcessInfo[] = [];

@@ -37,9 +37,12 @@ export function missingTmuxServer(error: unknown): boolean {
 
 /**
  * Send KEYS while HARNESS runs in the foreground of PANE outside copy mode. Returns whether they
- * were sent.
+ * were sent. Grok gets none, because a key can answer a question that opens at that moment.
  */
 export function sendKeys(tmux: Tmux, pane: string, harness: Harness, keys: string): boolean {
+  if (harness === "grok") {
+    throw new Error("The kit presses no key in Grok");
+  }
   const running =
     harness === "vibe"
       ? "#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}}"

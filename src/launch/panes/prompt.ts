@@ -1,7 +1,9 @@
 import type { SessionIdentity } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
+import type { Harness } from "../../registry/schema.ts";
 import { startCommand } from "../problems.ts";
 import type { Session, Tmux } from "../types.ts";
+import { grokScreen } from "./grok.ts";
 
 /** The MCP server name of the connector in each Claude frontend. */
 export const CHANNEL_SERVER = "coordination-kit";
@@ -237,11 +239,22 @@ const VIBE_TRUST = /^[^\w\n>]*Trust (?:this folder|folder or repository)\?[^\w\n
 /** The keys in the last line of Vibe's box with a question or an approval. */
 const VIBE_WAITS = /^[^\w\n>]*↑↓\/jk navigate +Enter select +Esc (?:cancel|reject)[^\w\n]*$/mu;
 
-/** Whether the pane TEXT of Vibe asks the user whether to trust a folder. */
-export const vibeAsksTrust = (text: string): boolean => VIBE_TRUST.test(text);
+/** Whether the pane TEXT of HARNESS, Grok or Vibe, asks the user whether to trust a folder. */
+export const asksTrust = (harness: Harness, text: string): boolean =>
+  harness === "grok" ? grokScreen(text).asksTrust : VIBE_TRUST.test(text);
 
-/** Whether the pane TEXT of Vibe shows that it waits for the user's answer. */
-export const vibeWaits = (text: string): boolean => VIBE_WAITS.test(text);
+/** Whether the pane TEXT of HARNESS, Grok or Vibe, shows that it waits for the user's answer. */
+export const showsQuestion = (harness: Harness, text: string): boolean =>
+  harness === "grok" ? grokScreen(text).waits : VIBE_WAITS.test(text);
+
+/** Why the live SESSION of Grok or Vibe, whose pane asks whether to trust its folder, is blocked. */
+function trustObstacle(session: SessionIdentity & Pick<Session, "cwd">): string {
+  const path = shellWord(session.cwd);
+  return (
+    `${PROMPT_REASONS.trust}. Ask the user whether to trust ${path}: they answer in the pane, or agree to ` +
+    `--trust ${path}. Then run ${startCommand(session)}`
+  );
+}
 
 /** Why the pane TEXT shows that the live Vibe SESSION cannot work, or null. */
 function vibeObstacle(
@@ -257,17 +270,14 @@ function vibeObstacle(
   if (session.connected !== true && VIBE_CLOSED.test(text)) {
     return `Vibe's app server ended, and its turn with it. Run ${start}`;
   }
-  const path = shellWord(session.cwd);
-  return vibeAsksTrust(text)
-    ? `${PROMPT_REASONS.trust}. Ask the user whether to trust ${path}: they answer in the pane, or agree to ` +
-        `--trust ${path}. Then run ${start}`
-    : null;
+  return asksTrust("vibe", text) ? trustObstacle(session) : null;
 }
 
 /**
  * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live
  * Claude session that waits at a dialog is blocked by it, except at a question, which only the user
- * can answer. So is a live Vibe session that cannot work; see vibeObstacle. See promptReason for STARTING.
+ * can answer. So is a live Grok session that asks whether to trust
+ * its folder, and a live Vibe session that cannot work; see vibeObstacle. See promptReason for STARTING.
  */
 export function namePrompt<
   S extends Pick<
@@ -275,22 +285,29 @@ export function namePrompt<
     "address" | "connected" | "cwd" | "harness" | "pane" | "reason" | "state" | "waitsForAnswer"
   >,
 >(tmux: Tmux, session: S, starting = false): S {
-  const live = session.state === "live" && ["claude", "vibe"].includes(session.harness);
+  const { harness } = session;
+  // The reason of a blocked one says what its pane shows.
+  const own = harness === "grok" || harness === "vibe";
+  const live = session.state === "live" && (own || harness === "claude");
   if ((session.state !== "blocked" && !live) || !session.pane) {
     return session;
   }
-  // The reason of a blocked Vibe session says what its pane shows.
-  if (session.harness === "vibe" && !live) {
+  if (own && !live) {
     return session;
   }
   let kind: PaneKind;
   try {
     const text = tmux(["capture-pane", "-p", "-t", session.pane]);
-    if (session.harness === "vibe") {
-      const reason = vibeObstacle(text, session);
+    if (own) {
+      const reason =
+        harness === "vibe"
+          ? vibeObstacle(text, session)
+          : asksTrust(harness, text)
+            ? trustObstacle(session)
+            : null;
       return reason !== null
         ? { ...session, state: "blocked", reason }
-        : vibeWaits(text)
+        : showsQuestion(harness, text)
           ? { ...session, waitsForAnswer: true }
           : session;
     }

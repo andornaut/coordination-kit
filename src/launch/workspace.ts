@@ -1,6 +1,6 @@
 // The files of a root that the launch layer uses: its own state directory and the CLI.
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { usesCommand } from "../../extensions/pi-roam/root.ts";
 import { command, shellWord } from "../core/cli/command.ts";
@@ -26,6 +26,12 @@ export function laterCli(root: string, ports: Entry): string {
     throw new Error(`the CLI that would run is missing${cli === undefined ? "" : `: ${cli}`}`);
   }
   return cli;
+}
+
+/** The file NAME of the kit that a harness of ROOT starts beside itself, or null when that kit has none. */
+export function laterFile(root: string, ports: Entry, name: string): string | null {
+  const file = join(dirname(realpathSync(laterCli(root, ports))), name);
+  return existsSync(file) ? file : null;
 }
 
 /** The command ARGS for a hook, whose PATH can lack the `coordination-kit` command. */

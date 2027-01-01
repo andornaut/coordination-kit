@@ -1,12 +1,12 @@
 // The writer fence: a caller is the registered session whose harness and conversation ID are the
-// calling session's, acting for its role, or the operator when no session variable is set. A Claude or Pi
+// calling session's, acting for its role, or the operator when no session variable is set. A Claude, Grok or Pi
 // subagent has its parent's session ID; a Codex child thread acts as the nearest spawn ancestor
 // its rollout proves registered on Codex.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
-import { conversationIn } from "../../adapters/shared/caller.ts";
+import { CONVERSATION_VARIABLES, conversationIn } from "../../adapters/shared/caller.ts";
 import { OPERATOR, parseAddress, WATCHDOG } from "../../core/address.ts";
 import { coordinatorProject, type Layout } from "../../core/configuration/layout.ts";
-import type { Harness, Registry } from "../../registry/schema.ts";
+import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
 import { sessionWithConversation } from "../../registry/sessions.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 
@@ -54,7 +54,7 @@ function vibeUnknown(): StoreError {
 
 /**
  * The harness and conversation ID of the calling session, or null for a plain shell. Vibe passes its
- * environment to its shell and names no session of its own there. So in it Claude or Codex, which
+ * environment to its shell and names no session of its own there. So in it Claude, Codex or Grok, which
  * runs in that shell, counts first, then the Vibe that the kit started, then the Pi Roam or Pi session
  * whose model Vibe runs.
  */
@@ -64,9 +64,9 @@ export function sessionOf(env: NodeJS.ProcessEnv): CallingSession | null {
       const conversation = conversationIn(env, harness);
       return conversation ? [{ conversation, harness }] : [];
     });
-  let sessions = found(["claude", "codex", "vibe", "pi-roam", "pi"]);
+  let sessions = found(["claude", "codex", "grok", "vibe", "pi-roam", "pi"]);
   if (env.VIBE_SESSION === "1" || sessions.some(({ harness }) => harness === "vibe")) {
-    const nearest = found(["claude", "codex"]);
+    const nearest = found(["claude", "codex", "grok"]);
     sessions = nearest.length > 0 ? nearest : sessions.slice(0, 1);
     if (sessions.length === 0) {
       throw vibeUnknown();
@@ -78,15 +78,29 @@ export function sessionOf(env: NodeJS.ProcessEnv): CallingSession | null {
   return sessions[0] ?? null;
 }
 
+const actorOf = ({ address, conversation, name }: SessionRecord): SessionActor => ({
+  address,
+  conversation,
+  session: name,
+});
+
 function registered(
   registry: Registry,
   harness: Harness,
   conversation: string,
 ): SessionActor | undefined {
   const session = sessionWithConversation(registry, harness, conversation);
-  return session === undefined
-    ? undefined
-    : { address: session.address, conversation, session: session.name };
+  return session && actorOf(session);
+}
+
+/** The Grok session that left the conversation of its launch, which its window goes on naming. */
+function launchedGrok(registry: Registry, env: NodeJS.ProcessEnv): SessionActor | undefined {
+  const launched = env[CONVERSATION_VARIABLES.grok];
+  const session = registry.sessions.find(
+    ({ clearedFrom, harness }) =>
+      harness === "grok" && launched !== undefined && clearedFrom?.includes(launched) === true,
+  );
+  return session && actorOf(session);
 }
 
 /** The session of the nearest Codex spawn ancestor of an unregistered Codex thread. */
@@ -122,7 +136,11 @@ export function identifyCaller(
   }
   const match =
     registered(registry, session.harness, session.conversation) ??
-    (session.harness === "codex" ? codexAncestor(registry, env, session.conversation) : undefined);
+    (session.harness === "codex"
+      ? codexAncestor(registry, env, session.conversation)
+      : session.harness === "grok"
+        ? launchedGrok(registry, env)
+        : undefined);
   if (match === undefined) {
     throw callerUnbound();
   }

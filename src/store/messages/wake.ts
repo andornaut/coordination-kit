@@ -1,10 +1,8 @@
 // A durable send may wake its recipient role with a fixed notice. The wake goes to the
 // session the messages are offered to: the one that has the item of a message while it runs, else the lead
 // when it is known to run, else the first session of the role that is, else the lead; a stopped one leaves
-// the messages waiting. One
-// adapter per harness delivers it: Claude, Pi and Pi Roam through the session's wake file, which
-// the wake service announces, and Codex through the control socket, into the running turn or the
-// queue.
+// the messages waiting. One adapter per harness delivers it: Codex through the control socket, into the
+// running turn or the queue, and the others through the session's wake file, which the wake service announces.
 import { randomUUID } from "node:crypto";
 
 import {
@@ -431,6 +429,7 @@ const codexWake: WakeAdapter = async (context, address, target, wake, attempt) =
 const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = {
   claude: fileWake,
   codex: codexWake,
+  grok: fileWake,
   pi: fileWake,
   "pi-roam": fileWake,
   vibe: fileWake,

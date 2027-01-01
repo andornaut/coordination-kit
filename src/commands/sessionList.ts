@@ -27,11 +27,11 @@ interface ListedSession {
   readonly conversation: string;
   readonly lead: boolean;
   readonly joinedAt: string;
-  /** The conversations a Claude, Pi or Vibe session was cleared from, oldest first. */
+  /** The conversations a Claude, Grok, Pi or Vibe session was cleared from, oldest first. */
   readonly clearedFrom: readonly string[];
   /** Proven Codex reset predecessors, oldest first. */
   readonly codexResetFrom: readonly string[];
-  /** The process that connects a Vibe, Pi or Pi Roam session to the wake service; null for other harnesses. */
+  /** The process that connects a Grok, Vibe, Pi or Pi Roam session to the wake service; null for other harnesses. */
   readonly frontend: Frontend | null;
 }
 
@@ -143,7 +143,7 @@ export function sessionList(
         clearedFrom: session.clearedFrom ?? [],
         codexResetFrom: session.codexResetFrom ?? [],
         conversation: session.conversation,
-        frontend: ["pi", "pi-roam", "vibe"].includes(session.harness)
+        frontend: ["grok", "pi", "pi-roam", "vibe"].includes(session.harness)
           ? liveFrontend(layout, session.name, session.conversation)
           : null,
         harness: session.harness,

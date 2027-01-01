@@ -1,13 +1,12 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { readLines } from "../extensions/pi-roam/service.ts";
 import { scratchDirectory } from "./core/testFixtures.ts";
+import { testService } from "./service/testService.ts";
 
 const RELAY = fileURLToPath(new URL("vibe.ts", import.meta.url));
 const OWN = "00000000-0000-4000-8000-0000000000e1";
@@ -50,21 +49,7 @@ async function relay(mode = "", title?: string) {
   const cwd = scratchDirectory("coordination-kit-vibe-");
   const server = join(cwd, "server.mjs");
   writeFileSync(server, SERVER, { mode: 0o755 });
-  const path = join(cwd, "s.sock");
-  const sockets = new Set<Socket>();
-  const subscribed: string[][] = [];
-  const service = createServer((socket) => {
-    sockets.add(socket);
-    socket.on("error", () => undefined);
-    socket.on("close", () => sockets.delete(socket));
-    readLines(socket, ({ subscribe }) =>
-      subscribed.push((subscribe as { command: string[] }).command),
-    );
-    socket.write('{"protocols":[1],"service":"coordination-kit","version":"0.0.0"}\n');
-  });
-  await new Promise<void>((done) => {
-    service.listen(path, done);
-  });
+  const { connections, notify, path, subscribed } = await testService(cwd);
   const child = spawn(
     process.execPath,
     [RELAY, cwd, server, OWN, ...(title === undefined ? [] : [title])],
@@ -72,7 +57,6 @@ async function relay(mode = "", title?: string) {
   );
   onTestFinished(() => {
     child.kill("SIGKILL");
-    service.close();
   });
   const output: Buffer[] = [];
   let errors = "";
@@ -101,11 +85,7 @@ async function relay(mode = "", title?: string) {
         .filter((line) => typeof line.id === "string")
         .map(({ method, params }) => ({ method, ...(params as object) })),
     lines: () => read("lines"),
-    notify: (text: string) => {
-      for (const socket of sockets) {
-        socket.write(`${JSON.stringify({ seq: 1, text })}\n`);
-      }
-    },
+    notify,
     /** Send a request of the window, and wait for its answer unless it HOLDS. */
     ask: async (method: string, params: object = {}) => {
       id += 1;
@@ -116,7 +96,7 @@ async function relay(mode = "", title?: string) {
       }
     },
     subscribed,
-    connections: () => sockets.size,
+    connections,
   };
 }
 
@@ -179,6 +159,20 @@ describe("the relay of a Vibe session", () => {
     await found.ask("session/history/clear", { sessionId: OWN, to: CLEARED });
     await found.ask("session/resume", { sessionId: OWN });
     expect(found.added()).toEqual([{ method: "session/rename", sessionId: OWN, title: "ada" }]);
+  });
+
+  it("names it only between two lines of the window", async () => {
+    const found = await relay("", "ada");
+    await found.ask("initialize");
+    await found.ask("session/start", { hold: true, sessionId: OWN });
+    found.child.stdin.write('{"jsonrpc":"2.0",');
+    await vi.waitFor(() => expect(found.subscribed).toHaveLength(1));
+    await new Promise((done) => {
+      setTimeout(done, 100);
+    });
+    found.child.stdin.write('"id":99,"method":"x"}\n');
+    await vi.waitFor(() => expect(found.added()).toMatchObject([{ method: "session/rename" }]));
+    expect(found.lines().at(-2)).toMatchObject({ id: 99 });
   });
 
   it("follows a /clear, and is disconnected while the window shows another conversation", async () => {

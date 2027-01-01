@@ -1,11 +1,8 @@
 // The command line that starts Vibe with the kit's relay (src/vibe.ts) as its app server, through the
 // launcher function of Vibe's own installation.
-import { existsSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
-
 import { vibeInstallation } from "../../adapters/vibe/installation.ts";
 import type { Env, Session, SystemPorts } from "../types.ts";
-import { laterCli } from "../workspace.ts";
+import { laterFile } from "../workspace.ts";
 
 /** Runs the Vibe of argv[1] with the app server that the words up to `--` are, else as its command does. */
 const START = `import os, sys
@@ -32,8 +29,8 @@ export function relayArgs(
   { conversation, create, title }: Pick<Session, "conversation" | "create" | "title">,
 ): string[] | undefined {
   const found = vibeInstallation(env);
-  const relay = join(dirname(realpathSync(laterCli(root, ports))), "vibe.js");
-  if (found === null || !existsSync(relay)) {
+  const relay = laterFile(root, ports, "vibe.js");
+  if (found === null || relay === null) {
     return undefined;
   }
   const { python, server, vibe } = found;

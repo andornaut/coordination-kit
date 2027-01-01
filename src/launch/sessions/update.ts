@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { withoutCaller } from "../../adapters/shared/caller.ts";
+import { commandLines } from "../../adapters/shared/process.ts";
 import { userStateDirectory } from "../../core/configuration/findWorkspace.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { holdLockAsync, LockBusy, type LockHandle } from "../../core/files/lock.ts";
@@ -11,6 +12,7 @@ import { GRACE_MS, runWithin } from "../../core/runWithin.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { codexBusy } from "../codex/thread.ts";
 import type { SessionList } from "../coordination.ts";
+import { ofKit } from "../grok/companion.ts";
 import { type Problem, problem } from "../problems.ts";
 import { codexSocket } from "../sessionList.ts";
 import type { Env, Ports, WorkspaceSettings } from "../types.ts";
@@ -24,6 +26,7 @@ const TIMEOUT_MS = 5 * 60_000;
 const COMMANDS: { readonly [Name in Harness]?: readonly [string, ...string[]] } = {
   claude: ["claude", "update"],
   codex: ["codex", "update"],
+  grok: ["grok", "update"],
   pi: ["pi", "update", "--self"],
   vibe: ["uv", "tool", "upgrade", "mistral-vibe"],
 };
@@ -95,6 +98,10 @@ export async function updateHarnesses(
       );
       // The update restarts the app server, which would end the turns in it.
       if (harness === "codex" && (await (ports.codexBusy ?? codexBusy)(codexSocket(sessionList)))) {
+        return [];
+      }
+      // After it, a running leader of Grok restarts, which would end the turns of its window.
+      if (harness === "grok" && commandLines("grok").some(ofKit)) {
         return [];
       }
       // A download can take minutes, and an installer that is interrupted can leave a broken harness.

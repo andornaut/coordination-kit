@@ -15,6 +15,7 @@ it("gives each absent launch key its default", () => {
     harnesses: {
       claude: { remoteControl: false },
       codex: {},
+      grok: {},
       pi: {},
       "pi-roam": { server: "default" },
       vibe: {},
@@ -30,6 +31,7 @@ it("gives each absent launch key its default", () => {
     harnesses: {
       claude: { model: "opus", remoteControl: true },
       codex: { effort: "max", model: "gpt" },
+      grok: { effort: "low", model: "grok-4" },
       pi: { model: "anthropic/opus:high" },
       "pi-roam": { model: "opus", server: "games" },
       vibe: { model: "devstral" },

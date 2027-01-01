@@ -17,6 +17,7 @@ import { askPiRoam, pluginFindings } from "./pi/roam.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { attachLine } from "./report.ts";
 import { selectedSessions } from "./sessionList.ts";
+import { unconnectedProblems } from "./sessions/connection.ts";
 import { requestContext, type SessionContext } from "./sessions/context.ts";
 import { inspectGroup, readLastRegroup, unverifiedGroupProblems } from "./sessions/grouping.ts";
 import { sessionProblems } from "./sessions/launch.ts";
@@ -24,7 +25,7 @@ import { inspectPanes, observeSessions, readProcesses } from "./sessions/observa
 import { OUTSIDE_PANE, reportedSession } from "./sessions/plan.ts";
 import { lifecycleBusy } from "./sessions/workspaceLifecycle.ts";
 import type { Pane, Ports, ProcessInfo, Request, Session, SystemPorts } from "./types.ts";
-import { nameLostFolder, unconnectedProblems } from "./vibe/start.ts";
+import { nameLostFolder } from "./vibe/start.ts";
 
 const STATUS_MS = 5000;
 

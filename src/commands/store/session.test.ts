@@ -390,7 +390,7 @@ describe("session join for another session", () => {
     expect(await operator(...bad)).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining(
-        "coordination-kit: --harness must be claude, codex, pi, pi-roam, vibe\n",
+        "coordination-kit: --harness must be claude, codex, grok, pi, pi-roam, vibe\n",
       ),
     });
     expect(
