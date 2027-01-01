@@ -16,6 +16,7 @@ import { authorText, recordedAuthor } from "../store/work-records/author.ts";
 import type { SyncNote, SyncResult } from "../work/journalSync.ts";
 import {
   planSteps,
+  reviewNeed,
   type workBlock,
   type workClose,
   type workDrop,
@@ -25,7 +26,7 @@ import {
   type workTake,
 } from "../work/live.ts";
 import type { workNew } from "../work/new.ts";
-import { REVIEW_NEEDS } from "../work/review.ts";
+import { REVIEW_NEEDS, type ReviewState } from "../work/review.ts";
 import type { PlanState } from "../workfiles/files.ts";
 import type { Asked } from "./args.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
@@ -57,6 +58,14 @@ export const planFact = (plan: PlanState | null): string | null =>
     : plan === "written"
       ? "plan waits for the user's approval"
       : null;
+
+/** What an item waits for before it is closed, or null. A pass that no longer covers the change is none. */
+export const reviewFact = (review: ReviewState | null): string | null =>
+  review === null || review === "passed"
+    ? null
+    : review === "changes-required"
+      ? "review requires changes"
+      : "needs a review";
 
 type Item = { readonly project: string; readonly id: string };
 type Synced = { readonly sync: SyncNote | null };
@@ -165,15 +174,18 @@ export function takeText(
   result: Awaited<ReturnType<typeof workTake>> & Synced,
   find: SessionLookup,
 ): Rendered {
-  const { assignee, duplicate, next, notice, plan, project, sync, warnings, workFile } = result;
+  const { assignee, duplicate, next, notice, plan, project, review, sync, warnings, workFile } =
+    result;
   const taker = shownSession(find, assignee!.session);
   const steps = planSteps(plan, name(result), workFile.path);
+  const need = reviewNeed(review);
   return withCauses(
     [
       `${taker} ${duplicate ? "already has" : "has"} ${name(result)}`,
       ...(notice === undefined ? [] : [noticeLine(taker)]),
       ...worktreeLines(result),
       ...syncLines(sync),
+      ...(need === null ? [] : [need]),
       ...(steps.length > 0
         ? [
             "It needs an approved plan before you build it:",
@@ -302,7 +314,7 @@ export function showText(
             `Plan: ${plan === "missing" ? "missing" : "waits for the user's approval"}; ` +
               `work take ${name(result)} prints the steps`,
           ]),
-    ...(review === undefined
+    ...(review === null
       ? []
       : [
           review === "passed"
@@ -385,6 +397,7 @@ interface ListedItem extends Item {
   readonly closedAt: string | null;
   readonly milestone: string;
   readonly plan: PlanState | null;
+  readonly review: ReviewState | null;
   readonly title: string | null;
   readonly [starter]: string | null;
 }
@@ -429,13 +442,13 @@ export function listText(
   return textOf([
     `${titled(counted(result.items.length, noun), only ?? about)}${matching}`,
     ...result.items.map((item) => {
-      const { assignee, blocked, closedAt, milestone, plan, title } = item;
-      const waits = planFact(plan);
+      const { assignee, blocked, closedAt, milestone, plan, review, title } = item;
+      const waits = [planFact(plan), reviewFact(review)].filter((fact) => fact !== null);
       const facts = [
         milestone,
         ...(closedAt === null ? [] : [closedAt.slice(0, 10)]),
         ...(blocked ? ["blocked"] : []),
-        ...(waits === null ? [] : [waits]),
+        ...waits,
         ...(assignee === null
           ? []
           : [

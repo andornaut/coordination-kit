@@ -485,7 +485,7 @@ export interface FinishInput extends Authored {
   readonly status?: FinishStatus;
   /** The work items that supersede this one; required, and only allowed, for `superseded`. */
   readonly successors?: readonly string[];
-  /** Why the operator closes a done item without the review that its project needs. */
+  /** Why the operator closes a done item without the review that it needs. */
   readonly unreviewed?: string;
 }
 

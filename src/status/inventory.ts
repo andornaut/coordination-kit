@@ -1,6 +1,6 @@
 // Every configured project's work items: each work file on its project's default branch joined with
 // its store record, the inventory `work list` reads, with one work-file read per project and one
-// read of the store. Read-only; it reads no Git history.
+// read of the store. Read-only; it reads Git history only for an open item whose needed review passed.
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
@@ -9,8 +9,10 @@ import type { Author } from "../store/work-records/author.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
 import { committedWorkFiles, parseMainWorkFile, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
+import { planOf } from "../work/needs.ts";
 import { defaultBranchRef, listProjects, type Project, projectNamed } from "../work/projects.ts";
-import { fieldIds, type FrontMatterValue, type PlanState, planState } from "../workfiles/files.ts";
+import { type ReviewState, reviewState } from "../work/review.ts";
+import { fieldIds, type FrontMatterValue, type PlanState } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
@@ -58,6 +60,8 @@ export interface InventoryItem {
   readonly blocked: boolean;
   /** The state of the plan that an open item needs; null when it needs none. */
   readonly plan: PlanState | null;
+  /** The state of the review that an open item needs; null when it needs none or the store is unavailable. */
+  readonly review: ReviewState | null;
   /** When the store recorded the item's close; null while open or closed only in its work file. */
   readonly closedAt: string | null;
   /** The released commit `work close` recorded; null otherwise. */
@@ -115,7 +119,6 @@ function inventoryItem(
     title: string | null;
     owner: string | null;
     status: string | null;
-    plan: PlanState | null;
     superseded: boolean;
   },
 ): InventoryItem {
@@ -129,8 +132,9 @@ function inventoryItem(
     id,
     milestone: state,
     owner: work.owner ?? record?.owner ?? null,
-    plan: closed ? null : work.plan,
+    plan: null,
     project,
+    review: null,
     started: record?.startedAt != null,
     startedBy: record?.startedBy ?? null,
     title: work.title,
@@ -140,19 +144,20 @@ function inventoryItem(
 /** One item per work file on the project's default branch, with its store record. */
 function projectItems(
   git: GitRunner,
+  layout: Layout,
   project: Project,
-  storeWork: Pick<StoreWorkSnapshot, "records">,
+  storeWork: StoreWorkSnapshot,
 ): InventoryItem[] {
   const works = [...committedWorkFiles(git, project)]
     .sort(([left], [right]) => (left < right ? -1 : 1))
-    .map(([stem, body]) => {
-      const file = parseMainWorkFile(project, stem, body);
-      return { fields: file.fields, id: stem, plan: planState(file) };
-    });
+    .map(([stem, body]) => ({ file: parseMainWorkFile(project, stem, body), id: stem }));
   const supersededBy = new Set<string>();
   // A proposed file supersedes once a take started its item: the take approves it.
   const started = (id: string) => storeWork.records.get(`${project.id}\n${id}`)?.startedAt != null;
-  for (const { fields, id } of works) {
+  for (const {
+    file: { fields },
+    id,
+  } of works) {
     const status = text(fields.status) ?? "proposed";
     if (status !== "cancelled" && (status !== "proposed" || started(id))) {
       for (const id of fieldIds(fields.supersedes)) {
@@ -160,22 +165,34 @@ function projectItems(
       }
     }
   }
-  return works.map(({ fields, id, plan }) =>
-    inventoryItem(project.id, id, storeWork.records.get(`${project.id}\n${id}`) ?? null, {
+  return works.map(({ file, id }) => {
+    const { fields } = file;
+    const record = storeWork.records.get(`${project.id}\n${id}`) ?? null;
+    const item = inventoryItem(project.id, id, record, {
       owner: workOwner(project, fields),
-      plan,
       status: text(fields.status),
       superseded: supersededBy.has(id),
       title: text(fields.title),
-    }),
-  );
+    });
+    if (CLOSED.has(item.milestone)) {
+      return item;
+    }
+    const review =
+      storeWork.state.status === "unavailable"
+        ? undefined
+        : reviewState({ git, layout }, { file, id, project }, record);
+    return {
+      ...item,
+      plan: planOf(layout, { file, project }, record),
+      review: review?.state ?? null,
+    };
+  });
 }
 
 /** A store record whose committed work file cannot be joined to the inventory. */
 function recordOnlyItem(record: WorkRecord, project: string = record.repository): InventoryItem {
   return inventoryItem(project, record.id, record, {
     owner: null,
-    plan: null,
     status: null,
     superseded: false,
     title: null,
@@ -191,6 +208,7 @@ function byProjectAndId(left: InventoryItem, right: InventoryItem): number {
 
 function readProject(
   git: GitRunner,
+  layout: Layout,
   project: Project,
   storeWork: StoreWorkSnapshot,
 ): { readonly status: ProjectStatus; readonly items: InventoryItem[] } {
@@ -200,7 +218,7 @@ function readProject(
   }
   try {
     const main = refTip(git, project.checkout, defaultBranchRef(project)) ?? null;
-    const items = main === null ? [] : projectItems(git, project, storeWork);
+    const items = main === null ? [] : projectItems(git, layout, project, storeWork);
     return { items, status: { ...base, main, reason: null, status: "available" } };
   } catch (error) {
     return {
@@ -283,7 +301,7 @@ export function collectInventory(
       ...(failure === undefined ? {} : { [inventoryStoreFailure]: failure }),
     };
   }
-  const reports = projects.map((project) => readProject(git, project, storeWork));
+  const reports = projects.map((project) => readProject(git, layout, project, storeWork));
   const listed = new Set(
     reports.flatMap(({ items }) => items.map(({ id, project }) => `${project}\n${id}`)),
   );

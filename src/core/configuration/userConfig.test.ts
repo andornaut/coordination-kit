@@ -68,6 +68,8 @@ it("refuses a file that is not valid, with its path and the cause", () => {
       { searchPath: [folder] },
       "/searchPath/0: must be an absolute path without a colon",
     ]),
+    [{ review: { required: true } }, "/review/required: unknown key"],
+    [{ plan: { required: true } }, "/plan: unknown key"],
     [{ launch: { mode: "x" } }, "/launch/mode: must be one of auto, bypass"],
     [{ launch: { delivery: {} } }, `/launch/delivery: ${workspaceOnly}`],
   ] as [unknown, string][]) {

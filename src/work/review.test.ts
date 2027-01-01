@@ -23,16 +23,16 @@ const PASS = { findings: [], verdict: "pass" };
 const CHANGES = { findings: [FINDING], verdict: "changes-required" };
 
 /**
- * The kit with a project whose setting is `review`, its item sk-0001 on main, a worktree on the
- * branch sk-0001, and stand-in harnesses that run `script`, a function of `prompt`, `args` and `fs`
- * that returns the report.
+ * The kit with a project that requires reviews, with the settings `review`, or sets none of it. Its
+ * item sk-0001 is on main, a worktree is on the branch sk-0001, and stand-in harnesses run `script`,
+ * a function of `prompt`, `args` and `fs` that returns the report.
  */
 function reviewed(review: object | null = { harness: "claude" }, launch?: object) {
   const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "Item", "approved") } });
   const file = join(fixture.root, "coordination-kit.json");
   const config = JSON.parse(readFileSync(file, "utf8"));
   if (review !== null) {
-    config.projects[KIT].review = review;
+    config.projects[KIT].review = { required: true, ...review };
     writeFileSync(file, JSON.stringify({ ...config, launch }));
   }
   const tree = join(fixture.base, "sk-0001");
@@ -661,27 +661,96 @@ describe("work review and the review that work close needs", () => {
     expect((await at.close()).code).toBe(0);
   });
 
-  it("leaves a project without the setting as it is", async () => {
-    const at = reviewed(null);
-    commit(at.tree, "Change", { ...DONE, "change.txt": "new\n" });
-    expect((await at.review()).err).toContain("(review-not-configured)");
-    expect((await at.run(at.kit, "work", "show", WORK)).out).not.toContain("review");
-    expect((await at.run(at.kit, "instructions", "show", "work")).out).not.toContain("work review");
+  it.each([
+    ["neither", false, false],
+    ["its project", true, false],
+    ["its work file", false, true],
+    ["both", true, true],
+  ])("is needed by an item when %s asks for it", async (_who, required, own) => {
+    const at = reviewed({ harness: "claude", required });
+    const file = (status: string) => ({
+      [FILE]: workFile("sk-0001", "Item", status, own ? { review: "required" } : {}),
+    });
+    commit(at.kit, "Item", file("approved"));
+    git(at.tree, "reset", "-q", "--hard", "main");
+    const needed = required || own;
+    const json = async (...argv: string[]) =>
+      (await at.run(at.kit, "--format=json", ...argv)).json as Record<string, unknown>;
+    expect(await json("work", "take", WORK)).toMatchObject({
+      next: `work ${needed ? "review" : "close"} ${WORK}`,
+      review: needed ? "missing" : null,
+    });
+    commit(at.tree, "Change", { ...file("done"), "change.txt": "new\n" });
     at.land();
-    expect((await at.close()).code).toBe(0);
+    const closed = await at.close();
+    expect([closed.code, closed.err.includes("(review-required)")]).toEqual([
+      needed ? 3 : 0,
+      needed,
+    ]);
+    if (needed) {
+      expect((await at.review()).code).toBe(0);
+      expect((await at.close()).code).toBe(0);
+    }
   });
 
-  it("tells agents of the review only in a project with the setting", async () => {
+  it("runs for an item that needs no review", async () => {
+    const at = reviewed(null);
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    expect((await at.review()).err).toContain(`/projects/${KIT}/review: names no harness`);
+    writeUserConfig({ review: { harness: "claude" } });
+    expect(await at.review()).toMatchObject({ code: 0, err: "" });
+    const shown = await at.run(at.kit, "--format=json", "work", "show", WORK);
+    expect(shown.json).toMatchObject({ record: { review: { verdict: "pass" } }, review: null });
+    expect((await at.run(at.kit, "work", "show", WORK)).out).not.toContain("Review:");
+  });
+
+  it("shows where the review that an item needs stands", async () => {
     const at = reviewed();
-    const shown = (cwd: string) => at.run(cwd, "instructions", "show", "work");
-    expect((await shown(at.tree)).out).toContain("Land an item whole");
-    expect((await shown(at.game)).out).not.toContain("work review");
-    expect((await at.run(at.kit, "work", "take", WORK)).out).toContain(
-      `Next: commit the finished change, then work review ${WORK}\n`,
+    const shows = async (state: string, fact: string | null, need: string | null, line: string) => {
+      const text = async (...argv: string[]) => (await at.run(at.kit, ...argv)).out;
+      const json = async (...argv: string[]) =>
+        (await at.run(at.kit, "--format=json", ...argv)).json as Record<string, unknown>;
+      const item = `${WORK} `;
+      expect(await json("work", "take", WORK)).toMatchObject({ review: state });
+      expect(await json("work", "show", WORK)).toMatchObject({ review: state });
+      expect(await json("work", "list")).toMatchObject({ items: [{ review: state }] });
+      expect((await json("status", KIT)).work).toMatchObject([{ items: [{ review: state }] }]);
+      const taken = await text("work", "take", WORK);
+      expect(taken.includes("before you close it")).toBe(need !== null);
+      expect(taken).toContain(need === null ? "Next: push status: done" : `\n${need}\nNext: `);
+      expect(await text("work", "show", WORK)).toContain(`\nReview: ${line}`);
+      const listed = `in-progress${fact === null ? "" : `, ${fact}`}, ${KIT} (claude)`;
+      expect(await text("work", "list")).toContain(`- ${item}${listed}`);
+      expect(await text("status", KIT)).toContain(`Item ${item}(${listed})`);
+    };
+    const needed = "It needs a review before you close it";
+    await shows("missing", "needs a review", needed, "no review is recorded here; run work review");
+    const head = commit(at.tree, "Change", { "change.txt": "wrong\n" });
+    at.says(CHANGES);
+    await at.review();
+    await shows(
+      "changes-required",
+      "review requires changes",
+      "Its last review requires changes, and it needs a pass before you close it",
+      `the last review requires changes; run work review ${WORK}\n- blocking blank-input`,
     );
-    expect((await at.run(at.kit, "work", "show", WORK)).out).toContain(
-      `Review: no review is recorded here; run work review ${WORK}\n`,
-    );
+    at.says(PASS);
+    await at.review();
+    await shows("passed", null, null, `passed at commit ${head.slice(0, 12)}\n`);
+    commit(at.tree, "More", { "more.txt": "new\n" });
+    await shows("outdated", "needs a review", needed, "the default branch lacks the content");
+  });
+
+  it("is checked again after the CI wait when the work file then asks for it", async () => {
+    const at = reviewed({ harness: "claude", required: false });
+    commit(at.kit, "Change", { ...DONE, "change.txt": "new\n" });
+    const context = live(at, IDS.kit, at.kit);
+    const asked = workFile("sk-0001", "Reviewed item", "done", { review: "required" });
+    await expect(
+      workClose(context, itemOf(context, KIT, "sk-0001"), async () => {
+        commit(at.kit, "Ask for a review", { [FILE]: asked });
+      }),
+    ).rejects.toMatchObject({ code: "work-local-changed" });
   });
 
   it.each([
@@ -713,12 +782,7 @@ describe("work review and the review that work close needs", () => {
     },
   );
 
-  it("needs the project to turn the review on, and one of the two to name a harness", async () => {
-    const off = reviewed(null);
-    writeUserConfig({ review: { harness: "claude" } });
-    commit(off.tree, "Change", { ...DONE, "change.txt": "new\n" });
-    off.land();
-    expect((await off.close()).code).toBe(0);
+  it("needs the project or the user to name a harness", async () => {
     const at = reviewed({});
     writeUserConfig({ review: { model: "opus" } });
     commit(at.tree, "Change", { "change.txt": "new\n" });

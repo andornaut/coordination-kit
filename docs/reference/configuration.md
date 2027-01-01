@@ -111,7 +111,8 @@ A project has its own work files. Its key in `projects` is the project ID, which
 - `summaries`: the size limits of the project's [topic summaries](work-files.md#summaries), in units of
   1024 bytes: `maxFileKB` for one summary, default 10, and `maxTotalKB` for all of them without the
   index, default 100. Both are positive integers, and `maxFileKB` may not exceed `maxTotalKB`.
-- `review`: present, [work close](commands.md#work-close) needs a [review](#review) of each `done` item.
+- `plan`: `{ "required": true }` makes every work item need an approved [plan](work-files.md#plans). Default `false`.
+- `review`: how to [review](#review) work items, and with `"required": true` that every one needs it.
 - `workSync`: `true` lets [work sync](commands.md#work-sync) share the project's work on its
   [journal branch](work-files.md#journal-branch), with the Git name and email of who recorded it. Default `false`.
 
@@ -162,16 +163,18 @@ and leaves others.
 
 ```json
 "projects": {
-  "shop": { "path": "../shop", "review": { "harness": "claude", "model": "opus", "prompt": "docs/review.md" } }
+  "shop": { "path": "../shop", "review": { "required": true, "harness": "claude", "model": "opus" } }
 }
 ```
 
-A project with `review`, also an empty one, needs a pass of [work review](commands.md#work-review) to close a `done`
-item. The [user configuration](#user-configuration) can hold the same object, which gives defaults and turns nothing on.
+With `"required": true`, every `done` item of the project needs a pass of [work review](commands.md#work-review) to close,
+also an item that was open before. Without it, by default, only the items that [ask for a review](work-files.md#reviews) do.
+The other keys say how to review and require nothing. The [user configuration](#user-configuration) can hold them too, as
+defaults, but not `required`.
 
 | Key       | Value                                       | Taken from the first that sets it                                                                                                                                                        |
 | --------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `harness` | `claude` or `codex`                         | The project, the user. With neither, `work review` refuses with `config-invalid`.                                                                                                        |
+| `harness` | `claude` or `codex`                         | The project, the user. With neither, `work review` and `work new` of an item that needs a review refuse with `config-invalid`.                                                           |
 | `model`   | As in [model and effort](#model-and-effort) | The project; the user's `review`, only when it names the harness in use; `launch.harnesses` of that harness, the workspace's and then the user's. Without one the harness chooses.       |
 | `effort`  | As in [model and effort](#model-and-effort) | The same places as `model`, on its own.                                                                                                                                                  |
 | `prompt`  | The relative path of a text file            | The project, relative to its checkout and committed on the [default branch](#remote-and-default-branch); the user, relative to the folder of the user configuration; the kit's own text. |
@@ -340,7 +343,7 @@ that a workspace's `coordination-kit.json` sets wins over the default here, so a
 `delivery` describes one workspace and is refused here. These defaults do not reach other
 machines or people that use the same workspace.
 
-`review` holds defaults for the [review](#review) of the projects that turn it on.
+`review` holds defaults for the [review](#review) of every project, without `required`.
 
 `autoUpdate`, by default `true`, updates a harness before `session start` and `session restart` launch its sessions:
 
@@ -384,7 +387,8 @@ The commands that use these settings, such as `session start`, `status` and `che
 - a trusted parent is relative, or is the home folder or one that holds it, such as `/`;
 - the file is a link, is not yours, or is writable by its group or others.
 
-Messages, wakes and work commands other than `work review` do not read the file.
+Messages, wakes and work commands do not read the file, other than `work review`, and `work new` for an item that needs a
+review.
 
 ## Wake failure reports
 

@@ -74,9 +74,37 @@ export interface ReviewSettings extends ModelConfig {
   readonly prompt?: string;
 }
 
-/** Validate the `review` at AT and return it, which holds only without an issue. */
-export function checkReview(issues: Issues, at: string, value: unknown): ReviewSettings {
-  const review = section(issues, at, ["effort", "harness", "model", "prompt"], value);
+/** What a project asks of each of its work items; the user's configuration can ask for nothing. */
+export interface Requirement {
+  readonly required?: boolean;
+}
+
+/** Validate the requirement at AT, an object with the other keys OPTIONAL, and return the object. */
+export function checkRequirement(
+  issues: Issues,
+  at: string,
+  optional: readonly string[],
+  value: unknown,
+): Json & Requirement {
+  const settings = section(issues, at, ["required", ...optional], value);
+  if (settings.required !== undefined) {
+    checkBoolean(issues, `${at}/required`, settings.required);
+  }
+  return settings;
+}
+
+/** Validate the `review` of OWNER at AT and return it, which holds only without an issue. */
+export function checkReview(
+  issues: Issues,
+  at: string,
+  value: unknown,
+  owner: "project" | "user",
+): ReviewSettings & Requirement {
+  const keys = ["effort", "harness", "model", "prompt"];
+  const review =
+    owner === "project"
+      ? checkRequirement(issues, at, keys, value)
+      : section(issues, at, keys, value);
   if (review.harness !== undefined) {
     checkEnum(issues, `${at}/harness`, ["claude", "codex"], review.harness);
   }

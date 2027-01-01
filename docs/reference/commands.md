@@ -776,7 +776,7 @@ runner            {status: running | not running | not configured | unavailable,
 sessions          [{name, address, lead, harness, conversation, state: live | stopped | blocked | unknown,
                   reason?, cwd, launchCwd?, pane?, tmuxSession, mode, group, regroup?, waitsForAnswer?, archived?}]
 work              [{project, live: {commit, tag, at}, notLive, shipsNext, delivery: {mode, state, next, pushed, ci,
-                  deployment, gateFailed}, branches, items: [{id, title, milestone, blocked, plan, session}]}]
+                  deployment, gateFailed}, branches, items: [{id, title, milestone, blocked, plan, review, session}]}]
 rolesWithoutSession
                   the roles of the report that have no session
 next              the commands that are left to run
@@ -799,8 +799,8 @@ instructions      the command that prints how to report this
   failed or was skipped, as for a change of the documentation only. `delivery` is null for a project without Delivery Kit. Its `gateFailed`
   tells that the gate failed for the local HEAD, which then does not ship. `branches` lists the
   local branches with their own commits or worktree. Git is read without a fetch.
-- `plan` of an item is as in [work list](#work-list). The text says that an item needs a plan, or that its plan waits for
-  the user's approval.
+- `plan` and `review` of an item are as in [work list](#work-list). The text says that an item needs a plan or a review, that
+  its plan waits for the user's approval, or that its review requires changes.
 - `group` is `{state: verified | unverified | none | unsupported, directory, reason?}`, the
   [group](../design/architecture.md#session-groups) of the session in the Claude or Codex app, and `regroup`
   the last [regroup](#session-regroup) of its conversation.
@@ -1155,7 +1155,7 @@ connected yet is no such problem, because it gets the message when it connects o
 item. The report has the item as `item` and the ID of the message as `task`.
 
 The session gets one message, with the item, the command that `work take` names next, or the steps to an approved
-[plan](work-files.md#plans), and what ends the session. It
+[plan](work-files.md#plans), whether the item needs a [review](work-files.md#reviews), and what ends the session. It
 closes that message when it starts, which ends nothing. When the session loses the item, the message closes too. It sends
 no result: that is in the work file. An open message
 [to the item](messages.md#send-a-message) follows the item: it goes to the session that has it, and to the role while that
@@ -1657,7 +1657,7 @@ Prints each name with one line. The JSON is `{schema, instructions: [{name, summ
 coordination-kit instructions show NAME
 ```
 
-Prints one text. In a project that sets [`review`](configuration.md#review), `work` also says when to run it. The
+Prints one text. It reads nothing. The
 JSON is `{schema, instructions}`, with the same text. Another `NAME` is a usage error. `setup` names the release
 of the copy that was called, so read it with the release to install:
 
@@ -1715,10 +1715,12 @@ coordination-kit work list --state closed [--since DATE] [--all]
 Lists the open work of the project holding the working directory, or of every configured project with `--all`
 or outside a project's checkout. `projects`, `items` and `complete` cover only the listed projects, in both
 formats. In the JSON each item has its project, title, owner, milestone,
-`blocked`, `plan`, `closedAt`, `commit`, `assignee`, `started` and `startedBy`. `assignee` is `{session, running}` or
+`blocked`, `plan`, `review`, `closedAt`, `commit`, `assignee`, `started` and `startedBy`. `assignee` is `{session, running}` or
 null, where `running` is null when it cannot be told; `started` is true once a session first took
 the item, and `startedBy` is the [author](store.md#work-records) of that start or null. `plan` is where the [plan](work-files.md#plans)
-of an open item stands: `missing`, `written` (not approved) or `approved`, and null for an item that needs none or is closed. An open item is a work file on the default branch, joined with
+of an open item stands: `missing`, `written` (not approved) or `approved`, and null for an item that needs none or is closed. `review` is where its [review](work-files.md#reviews)
+stands: `missing`, `changes-required`, `outdated` (the item's branch or the default branch has other content than the
+reviewed one) or `passed`, and null for an item that needs none or is closed, or when the store cannot be read. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `cancelled` or
 `superseded`. A store record of a configured project without a work file keeps its item, unless the
 [summaries](#summaries) on the default branch cover it. Of a project that is not configured, as after
@@ -1739,7 +1741,7 @@ default) or `closed`; `TEXT` takes no `--state`, and `--since` needs
 `--state closed`.
 
 The text is a count, then one line per item with its project,
-ID, milestone, `blocked`, whether it needs a plan or the plan waits for approval, assignee (marked `stopped` when it does not run), the person who started an open item when that is
+ID, milestone, `blocked`, whether it needs a plan or the plan waits for approval, whether it needs a review (also when `outdated`) or the review requires changes, assignee (marked `stopped` when it does not run), the person who started an open item when that is
 [someone else](#work-show), and title, and a closing
 line when a project or the store could not be read or when other projects are left out.
 
@@ -1770,7 +1772,7 @@ An open item is `blocked` when its store record has an open block.
 coordination-kit work show WORK
 ```
 
-The JSON is `{schema, project, id, owner, workFile, record, assignee, previous, branch, worktree, plan}`:
+The JSON is `{schema, project, id, owner, workFile, record, assignee, previous, branch, worktree, plan, review}`:
 the item's owner, its work file's `{path, status, title}` and its store record, null without one.
 The record is `{repository, id, owner, state, parent, children, startedAt, startedBy,
 finishedAt, finishedStatus, successors, block, commit, updatedAt}`. A store record whose
@@ -1793,9 +1795,8 @@ takenAt, droppedAt}`. Harness and conversation identify a session, since a name 
 - `worktree`: `{path, dirty}` for the worktree on that branch, or null, also when Git lists a
   worktree whose folder is gone; `dirty` is whether it has uncommitted changes.
 - `plan`: as in [work list](#work-list), also for a `done` item that is not closed.
-- `review`: only for an open item of a project that sets [`review`](configuration.md#review), `missing`,
-  `changes-required`, `outdated` (the item's branch or the default branch has other content than the reviewed one) or `passed`. The record's `review`
-  holds the latest one. The text lists the findings to fix.
+- `review`: as in [work list](#work-list), also for a `done` item that is not closed. The record's `review` holds the latest
+  review, also of an item that needs none. The text lists the findings to fix.
 
 ### work history
 
@@ -1810,7 +1811,7 @@ work file nor a store record is `work-file-missing`.
 ### work new
 
 ```text
-coordination-kit work new [WORK] --title TEXT --scope TEXT [--role ROLE] [--approved REF] [--plan]
+coordination-kit work new [WORK] --title TEXT --scope TEXT [--role ROLE] [--approved REF] [--plan] [--review]
 ```
 
 Writes the work file of a new item at `docs/work/<id>.md` under the project's
@@ -1821,7 +1822,10 @@ The file is
 `status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
 `--approved "user, 2026-12-18"`. `--role` takes the name of a role of the item's project, by default its default
 role; a name that is no role of the project is `project-owner-unconfigured`.
-`--plan` asks for a [plan](work-files.md#plans) that is approved before the item is built.
+`--plan` asks for a [plan](work-files.md#plans) that is approved before the item is built, and `--review` for a
+[review](work-files.md#reviews) that passes before it closes. The file also gets the field of each that the project requires.
+When the item needs a review and no configuration names a [harness](configuration.md#review) for it, the command refuses
+with `config-invalid`.
 An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work or the
 [summaries](#summaries) on the default branch cover is `work-exists`, as is an ID that another project in the same checkout has.
@@ -1883,7 +1887,8 @@ is the `question open` command that asks the user, to run once the plan is commi
 `.worktrees/WORK_ID` on branch `WORK_ID` in the project's checkout when no worktree has that branch,
 preceded by `git worktree prune` when Git lists one whose folder is gone, else
 `work close PROJECT:WORK_ID`, to run once the default branch with `status: done` is pushed, or first
-`work review PROJECT:WORK_ID` while the project's [`review`](configuration.md#review) needs one.
+`work review PROJECT:WORK_ID` while the item needs a [review](work-files.md#reviews) that has not passed, which the text
+also says.
 
 ### work drop
 
@@ -1912,8 +1917,8 @@ coordination-kit work unblock WORK
 ```
 
 Clears the item's open block. `next` is `work take PROJECT:WORK_ID` for an item that no session ever
-took or whose [plan](work-files.md#plans) is not approved, else `work close PROJECT:WORK_ID`, or `work review PROJECT:WORK_ID` while the project's
-[`review`](configuration.md#review) needs one.
+took or whose [plan](work-files.md#plans) is not approved, else `work close PROJECT:WORK_ID`, or `work review PROJECT:WORK_ID` while the item
+needs a [review](work-files.md#reviews) that has not passed.
 
 ### work review
 
@@ -1923,7 +1928,8 @@ coordination-kit work review WORK
 
 Runs the review of an item: a fresh Claude or Codex process, which [`review`](configuration.md#review)
 configures, judges the item's committed change against the scope in its work file on the default branch. The store
-records the verdict and findings, which [work close](#work-close) then needs. Run it from any worktree of the project.
+records the verdict and findings. An item that [needs a review](work-files.md#reviews) closes only after a pass; any other
+can have one too. Run it from any worktree of the project.
 It takes minutes, and is stopped after 15, or by Ctrl-C, with every process that it started.
 
 The change is what branch `WORK_ID` has, without the item's own work file:
@@ -1953,7 +1959,7 @@ These refusals record nothing:
 
 | Code                     | Meaning                                                                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `review-not-configured`  | The project does not set `review`.                                                                                        |
+| `config-invalid`         | Neither the project nor the user names a `harness` for reviews.                                                           |
 | `work-plan-unapproved`   | The item needs a plan, which is missing or not approved. `reason` names the next step.                                    |
 | `review-failed`          | The reviewer failed, took too long or gave no valid report. `reason` gives the cause.                                     |
 | `review-diff-empty`      | No change is committed, or only the work file.                                                                            |
@@ -1983,14 +1989,14 @@ The [one-off session](#one-off-sessions-for-work-items) that has the item then e
 An item is released when all of these hold:
 
 1. A commit on the default branch set the work file to `done` (`work-merge-unobserved` otherwise).
-   The newest one is the released commit, or with `review` the one that the review covers, as below.
+   The newest one is the released commit, or for an item that needs a review the one that it covers, as below.
 2. The remote's default branch has that commit (`work-not-pushed` otherwise). A checkout without a
    remote skips this.
 3. Every [CI](configuration.md#ci) run on that commit passed. GitHub's check runs and commit statuses
    count, and the latest run of each name decides. A check run passes with `success` or `skipped`,
    and a status with `success`. A remote that names no forge has nothing to wait for.
 
-In a project that sets [`review`](configuration.md#review), a `done` item also needs a pass of [work review](#work-review)
+A `done` item that needs a [review](work-files.md#reviews) also needs a pass of [work review](#work-review)
 that covers its release, else it is `review-required`, whose `reason` names the command to run. The latest review covers it
 when both of these hold, before and after the CI wait:
 
@@ -2031,7 +2037,7 @@ wait, the item stays open and the command exits 1. In the JSON, `commit` is then
 commit, `ci` is `{sha, state, runs}` with the commit whose runs were read, `failed`, `cancelled` or
 `pending`, and each run's `name` and `state`, and `next` repeats the command.
 
-After the wait the command reads the work file again. With another status or state of the plan, or another commit that set `done`, it refuses with
+After the wait the command reads the work file again. With another status, state of the plan or need of a review, or another commit that set `done`, it refuses with
 the transient `work-local-changed`, and a repeat closes the item as the file then says. It does not fetch the default
 branch, so it sees a change only once that is on the branch in the checkout.
 

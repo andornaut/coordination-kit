@@ -21,7 +21,7 @@ Replace uppercase placeholders with the values described in each example.
 Use the default branch in the primary checkout. This example assumes a
 [running Claude Code session](getting-started.md#start-a-session) for the default role and the
 [wake service](getting-started.md#run-the-wake-service). Claude Code makes the fix and the project uses
-[Codex for review](getting-started.md#require-a-review) (`"review": { "harness": "codex" }`).
+[Codex for review](getting-started.md#require-a-review) (`"review": { "harness": "codex", "required": true }`).
 
 Adapt the scope to a fix you want the agent to make. Record your approval in the work file:
 

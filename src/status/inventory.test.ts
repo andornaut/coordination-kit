@@ -38,7 +38,7 @@ import {
   type InventoryItem,
   inventoryStoreFailure,
 } from "./inventory.ts";
-import { readStoreWork } from "./sources.ts";
+import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
 /** No forge on the remote: no CI to wait for. */
 const NO_CI = () => Promise.resolve(undefined);
@@ -145,6 +145,7 @@ describe("work inventory", () => {
       id: "sk-0011",
       milestone: "done",
       plan: null,
+      review: null,
       owner: KIT,
       started: false,
       startedBy: null,
@@ -197,6 +198,20 @@ describe("work inventory", () => {
 });
 
 describe("work inventory problems", () => {
+  it("claims no missing review when the store cannot be read", () => {
+    const fixture = liveFixture({
+      kit: { "sk-0001": workFile("sk-0001", "Item", "approved", { review: "required" }) },
+    });
+    const git = systemGit({ PATH: process.env.PATH });
+    const review = (storeWork?: StoreWorkSnapshot) =>
+      collectInventory(git, fixture.root, storeWork && { storeWork }).items.find(
+        ({ id }) => id === "sk-0001",
+      )!.review;
+    expect(review()).toBe("missing");
+    const state = { reason: "journal-corrupt", status: "unavailable" } as const;
+    expect(review({ questions: [], records: new Map(), state, unread: [] })).toBeNull();
+  });
+
   it("marks malformed committed work files unavailable instead of proposing defaults", () => {
     const valid = workFile("sk-0001", "Valid", "approved");
     for (const [body, reason] of [

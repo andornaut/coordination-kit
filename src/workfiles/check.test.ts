@@ -247,6 +247,20 @@ describe("checkWork", () => {
           ],
     );
   });
+  it.each([
+    ["required", true],
+    ["passed", false],
+    ["[required]", false],
+  ])("checks review: %s", (review, valid) => {
+    const root = copy();
+    edit(root, "docs/work/dk-0018.md", (text) =>
+      text.replace("status: approved\n", `status: approved\nreview: ${review}\n`),
+    );
+    const finding = { code: "field-invalid", message: "review must be required" };
+    expect(checkWork(NO_HOST, root).findings).toEqual(
+      valid ? [] : [{ ...finding, path: "docs/work/dk-0018.md" }],
+    );
+  });
 
   it("checks every supersedes target and refuses an empty list", () => {
     const root = copy();

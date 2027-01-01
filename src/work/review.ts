@@ -1,5 +1,5 @@
 // The review of a work item: which change it reads, what the reviewer is told, and whether a passing
-// review covers what was released. A project whose configuration sets `review` needs one.
+// review covers what was released. `needs.ts` says which items need one.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -11,6 +11,7 @@ import type { WorkRecord, WorkReview } from "../store/work-records/work.ts";
 import { planState } from "../workfiles/files.ts";
 import { doneCommit, type MainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import { needs } from "./needs.ts";
 import { defaultBranchRef, type Project, projectCheckout, projectGitFailed } from "./projects.ts";
 import { MAX_FIELD, MAX_FINDINGS } from "./reviewer.ts";
 import { REVIEW_INSTRUCTIONS } from "./reviewInstructions.ts";
@@ -136,23 +137,19 @@ export const REVIEW_NEEDS = {
     "the default branch lacks the content that passed review, or the item's branch has other " +
     "content; land the branch if it has not changed, else review it again",
 } as const;
-type ReviewState = keyof typeof REVIEW_NEEDS | "passed";
+export type ReviewState = keyof typeof REVIEW_NEEDS | "passed";
 
 /**
- * Where the review of an open item stands, or undefined in a project without the setting. For a done
- * item that passed, `commit` is the released commit that the review covers.
+ * Where the review that an item needs stands, or undefined for an item that needs none. Only a recorded
+ * pass reads Git, to tell whether it still covers the change. For a done item that passed, `commit` is
+ * the released commit that the review covers.
  */
 export function reviewState(
   { git, layout }: Pick<WorkContext, "git" | "layout">,
   item: ReviewItem,
   record: WorkRecord | null,
 ): { readonly state: ReviewState; readonly commit?: string } | undefined {
-  if (
-    layout.config.projects[item.project.id]?.review === undefined ||
-    record?.finishedAt != null ||
-    item.file.status === "cancelled" ||
-    item.file.status === "superseded"
-  ) {
+  if (!needs(layout, item, record, "review")) {
     return undefined;
   }
   const review = record?.review;
@@ -233,7 +230,7 @@ function guidance(
   user: UserConfig,
   base: string,
 ): string {
-  const own = layout.config.projects[project.id]!.review!.prompt;
+  const own = layout.config.projects[project.id]?.review?.prompt;
   const path = own ?? user.review?.prompt;
   if (path === undefined) {
     return REVIEW_INSTRUCTIONS;

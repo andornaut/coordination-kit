@@ -1,7 +1,7 @@
 // Scratch coordinator, kit and game checkouts with a registry for the tests of the work verbs and
 // of what reads work items. Synthetic IDs only.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -80,6 +80,7 @@ interface WorkFileOptions {
   /** The field `plan`, and the text of a Plan section. */
   readonly plan?: string;
   readonly planText?: string;
+  readonly review?: string;
 }
 
 function listField(value: string | readonly string[]): string {
@@ -99,6 +100,7 @@ export function workFile(
     `status: ${status}`,
     `approved: ${options.approved ?? "user, 2026-11-01"}`,
     ...(options.plan === undefined ? [] : [`plan: ${options.plan}`]),
+    ...(options.review === undefined ? [] : [`review: ${options.review}`]),
     ...(options.role === undefined ? [] : [`role: ${options.role}`]),
     ...(options.related === undefined ? [] : [`related: [${options.related.join(", ")}]`]),
     ...(options.supersedes === undefined ? [] : [`supersedes: ${listField(options.supersedes)}`]),
@@ -121,6 +123,14 @@ interface LiveFixture {
   readonly root: string;
   readonly kit: string;
   readonly game: string;
+}
+
+/** Add SETTINGS to the kit in the configuration of ROOT. */
+export function configureKit(root: string, settings: object): void {
+  const file = join(root, "coordination-kit.json");
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  Object.assign(config.projects[KIT], settings);
+  writeFileSync(file, JSON.stringify(config));
 }
 
 /**

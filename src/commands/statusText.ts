@@ -10,7 +10,7 @@ import type { Asked } from "./args.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 import type { Status } from "./status.ts";
 import { questionLines } from "./store/questionText.ts";
-import { planFact } from "./workText.ts";
+import { planFact, reviewFact } from "./workText.ts";
 
 /** The most commits or branches of a project that the text shows. */
 const SHOWN = 10;
@@ -119,11 +119,12 @@ function workLines(work: ProjectWork, find: SessionLookup): string[] {
       ),
     ),
     ...(items === null ? ["    Items: unknown"] : []),
-    ...(items ?? []).map(({ blocked, id, milestone, plan, session, title }) => {
+    ...(items ?? []).map(({ blocked, id, milestone, plan, review, session, title }) => {
       const facts = words(
         milestone ?? "progress unknown",
         blocked === true && "blocked",
         planFact(plan),
+        reviewFact(review),
         session !== null && shownSession(find, session),
       );
       return `    Item ${itemName(project, id)} (${facts})${title === null ? "" : `: ${oneLine(title)}`}`;

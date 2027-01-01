@@ -12,7 +12,14 @@ export const CONVENTION_FILE = "README.md";
 export const STATUSES = ["proposed", "approved", "done", "cancelled", "superseded"] as const;
 export const REQUIRED_FIELDS = ["id", "title", "status"] as const;
 /** `approved` is accepted on existing files and never required. */
-export const OPTIONAL_FIELDS = ["approved", "plan", "related", "supersedes", "role"] as const;
+export const OPTIONAL_FIELDS = [
+  "approved",
+  "plan",
+  "review",
+  "related",
+  "supersedes",
+  "role",
+] as const;
 
 export type FrontMatterValue = string | readonly string[];
 
@@ -154,7 +161,7 @@ export function field(file: WorkFile, key: string): string | undefined {
 /** The value of `plan` once the user approved the plan. */
 const PLAN_APPROVED = /^approved \(user, (\d{4}-\d{2}-\d{2})\)$/;
 
-function planApproved(value: FrontMatterValue): boolean {
+function planApproved(value: FrontMatterValue | undefined): boolean {
   const date = typeof value === "string" ? PLAN_APPROVED.exec(value)?.[1] : undefined;
   return date !== undefined && validDate(date);
 }
@@ -192,16 +199,13 @@ function hasPlan(text: string): boolean {
 /** Where the plan of an item stands: not written, written and not approved, or approved. */
 export type PlanState = "missing" | "written" | "approved";
 
-/** The state of the plan that the field `plan` of a work file asks for; null without the field. */
+/** The state of the plan of a work file, whether or not the item needs one. */
 export function planState({
   fields: { plan },
   text,
 }: {
   readonly fields: FrontMatter["fields"];
   readonly text: string;
-}): PlanState | null {
-  if (plan === undefined) {
-    return null;
-  }
+}): PlanState {
   return hasPlan(text) ? (planApproved(plan) ? "approved" : "written") : "missing";
 }

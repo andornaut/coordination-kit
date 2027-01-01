@@ -231,12 +231,15 @@ coordination-kit work new --title "Replace the settings parser" \
 
 The agent that takes the item writes its [plan](../reference/work-files.md#plans) in the work file, commits it and asks you.
 `status` shows that the plan waits for you. Once you approve it, the agent records that and builds. The item does not close
-without the approval.
+without the approval. To ask for a plan of every item, add `"plan": { "required": true }` to the project in
+`coordination-kit.json`.
 
 ### Require a review
 
-Add `"review": { "harness": "claude" }` to a project in `coordination-kit.json`, or `codex`. Its finished items then
-close only after a [review](../reference/configuration.md#review) passes. Before step 4 above, the agent runs:
+Add `"review": { "harness": "claude" }` to a project in `coordination-kit.json`, or `codex`, to say who reviews. Then ask for
+a [review](../reference/work-files.md#reviews) of one item with `work new --review`, or of every item with
+`"review": { "harness": "claude", "required": true }`. Such an item closes only after a review passes. Before step 4 above,
+the agent runs:
 
 ```sh
 coordination-kit work review my-0001

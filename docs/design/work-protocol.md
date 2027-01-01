@@ -12,11 +12,10 @@ the remote's default branch, and every [CI](../reference/configuration.md#ci) ru
 result passed. When that commit has no runs, or failed or cancelled ones, the first later commit that
 passed decides. Without one, a commit with no runs can pass after the forge's
 settling wait. `work close` checks that and records the commit on the close; nothing records stages
-or shipment by hand, and `work list` reads the work files and those records without walking Git
-history. Deployment and acceptance follow under the project's own process.
+or shipment by hand, and `work list` reads the work files and those records. It reads Git history only for an open item whose
+needed review passed, to tell whether the pass still covers its branch. Deployment and acceptance follow under the project's own process.
 
-In a project that sets [`review`](../reference/configuration.md#review), `work close` also needs a pass that covers the
-released change. It compares the content of the changed files, not commits, because a rebase or squash after the review keeps it.
+An item that needs a [review](../reference/work-files.md#reviews) closes only after a pass that covers the released change. It compares the content of the changed files, not commits, because a rebase or squash after the review keeps it.
 The first commit with that content, which a later fix can move past the one that set `done`, is checked and recorded.
 
 Items land through the forge or a fast-forward push of the default branch, by the project's own

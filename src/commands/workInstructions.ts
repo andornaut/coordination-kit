@@ -23,6 +23,11 @@ export const WORK_INSTRUCTIONS = [
   "- When the user wants to approve how an item is done, add `--plan` to `work new`: `work take` then",
   "  prints the steps before the building. Record a small deviation from an approved plan in Decisions,",
   "  and ask again before you change the approach.",
+  "- When the user wants a review of an item, add `--review` to `work new`. `work take` says when an item",
+  "  needs a review. Before you land such an item, commit it on its branch and run `work review ID` in the",
+  "  background, since it takes minutes. Fix its blocking findings and run it again until it passes;",
+  "  `work close` refuses without it. Only the user may close work without its review. Land an item whole,",
+  "  once its review passed: a part that must land earlier is an item of its own.",
   "- Work on an item in `.worktrees/<work-id>` on branch `<work-id>`. Remove both once the work is",
   "  merged or abandoned.",
   "- Message another agent, by any means, only when it must act or decide, or when its work would go",
@@ -34,16 +39,6 @@ export const WORK_INSTRUCTIONS = [
   "  through that harness's own command, such as `codex exec`: its session then shows in the harness's",
   "  app, and closing the task ends it. `--work ITEM` instead of `--task` gives it an existing work item.",
   "- `msg send --to` also reaches the projects of the other workspaces on this machine.",
-  "",
-].join("\n");
-
-/** The rule that only the agents of a project with the setting `review` get. */
-export const REVIEW_RULE = [
-  "- This project needs a review of each work item. Before you land one, commit it on the item's branch",
-  "  ID and run `work review ID` in the background, since it takes minutes. Fix its blocking findings",
-  "  and run it again until it passes; `work close` refuses without it. Only the user may close work",
-  "  without its review.",
-  "  Land an item whole, once its review passed: a part that must land earlier is an item of its own.",
   "",
 ].join("\n");
 
@@ -71,6 +66,6 @@ export function joinInstructions(
           "- Read the instructions of your project and role now, and again after a compaction:",
           ...files.map((path) => `  ${path}`),
         ]),
-    WORK_INSTRUCTIONS + (config.projects[project]?.review === undefined ? "" : REVIEW_RULE),
+    WORK_INSTRUCTIONS,
   ].join("\n");
 }

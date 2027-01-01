@@ -35,6 +35,7 @@ import { listProjects } from "./projects.ts";
 import {
   ADDRESSES,
   commit,
+  configureKit,
   GAME,
   git,
   IDS,
@@ -749,9 +750,9 @@ describe("the plan of an item", () => {
     });
     const steps = await text("work", "take", "sk-0001");
     expect(steps.includes("It needs an approved plan before you build it:\n1. ")).toBe(waits);
-    expect(steps.includes("Plan section of docs/work/sk-0001.md. Commit only that file")).toBe(
-      state === "missing",
-    );
+    expect(
+      steps.includes("`## Plan` of docs/work/sk-0001.md, after Scope. Commit only that file"),
+    ).toBe(state === "missing");
     expect(steps.includes(`\`${QUESTION}\`. Ask the user and wait`)).toBe(waits);
     expect(steps.includes("\nNext: ")).toBe(!waits);
     // A worktree changes nothing about it.
@@ -807,6 +808,29 @@ describe("the plan of an item", () => {
       ),
     ).toBe("work-local-changed");
     commit(fixture.kit, "Approve again", planned("done", APPROVED, PLAN));
+    expect((await close()).record).toMatchObject({ finishedStatus: "done" });
+  });
+
+  it("is needed by every item of a project that requires it, also without the field", async () => {
+    const files = (text: string) => ({ "docs/work/sk-0001.md": text });
+    const plain = (status: string, options = {}) =>
+      files(workFile("sk-0001", "Planned item", status, options));
+    const { fixture, json } = setup(plain("approved"));
+    configureKit(fixture.root, { plan: { required: true } });
+    const state = async () => {
+      const { next, plan } = await json("work", "take", "sk-0001");
+      return [plan, next === QUESTION];
+    };
+    expect(await state()).toEqual(["missing", true]);
+    commit(fixture.kit, "Write", plain("approved", { planText: PLAN }));
+    expect(await state()).toEqual(["written", true]);
+    const { items } = await json("work", "list");
+    expect(items.map(({ plan }: { plan: unknown }) => plan)).toEqual(["written", "missing"]);
+    commit(fixture.kit, "Finish", plain("done", { planText: PLAN }));
+    const kit = live(fixture, IDS.kit);
+    const close = () => workClose(kit, itemOf(kit, KIT, "sk-0001"), NO_CI);
+    expect(await refusal(close)).toBe("work-plan-unapproved");
+    commit(fixture.kit, "Approve", plain("done", { plan: APPROVED, planText: PLAN }));
     expect((await close()).record).toMatchObject({ finishedStatus: "done" });
   });
 
@@ -910,6 +934,7 @@ describe("work commands", () => {
       milestone: "in-progress",
       owner: KIT,
       plan: null,
+      review: null,
       started: true,
       startedBy: null,
       title: "Approved item",

@@ -76,6 +76,23 @@ describe("validateConfig", () => {
     ).toBe(true);
   });
 
+  it("reads what a project requires of its items", () => {
+    const dogs = (settings: object) =>
+      validateConfig({
+        ...GAMES,
+        projects: { ...GAMES.projects, dogs: { ...GAMES.projects.dogs, ...settings } },
+      }).projects.dogs;
+    const required = { plan: { required: true }, review: { harness: "codex", required: true } };
+    expect(dogs(required)).toMatchObject(required);
+    for (const [settings, problem] of [
+      [{ plan: { required: "yes" } }, "/projects/dogs/plan/required: must be a boolean"],
+      [{ plan: { harness: "codex" } }, "/projects/dogs/plan/harness: unknown key"],
+      [{ review: { required: 1 } }, "/projects/dogs/review/required: must be a boolean"],
+    ] as const) {
+      expect(() => dogs(settings)).toThrow(problem);
+    }
+  });
+
   it("validates effective name lengths without changing project IDs or addresses", () => {
     const id = "a".repeat(33);
     const short = "s".repeat(8);

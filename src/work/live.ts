@@ -64,6 +64,7 @@ import {
 import type { WorkContext } from "./context.ts";
 import { failureReason } from "./failure.ts";
 import { type Pulled, pullJournal } from "./journalSync.ts";
+import { needs, planOf } from "./needs.ts";
 import { startWarning, type TakeWarning, UNCHECKED } from "./otherStart.ts";
 import {
   type ItemRef,
@@ -74,7 +75,7 @@ import {
   resolveItem,
   workFilePath,
 } from "./projects.ts";
-import { REVIEW_NEEDS, reviewRequest, reviewState } from "./review.ts";
+import { REVIEW_NEEDS, reviewRequest, type ReviewState, reviewState } from "./review.ts";
 import { reviewerOf, runReviewer } from "./reviewer.ts";
 import { itemWorktree, listedWorktree, removalCommand } from "./worktree.ts";
 
@@ -229,16 +230,21 @@ const reviewItem = ({ file, project, ref }: Pick<Target, "file" | "project" | "r
   project,
 });
 
-/** Where the plan that the item needs stands; null for an item that needs none, or is closed. */
-function planOf({ file }: Pick<Target, "file">, record: WorkRecord | null): PlanState | null {
-  return record?.finishedAt != null || file.status === "cancelled" || file.status === "superseded"
+/** The state of the review that the item needs; null for an item that needs none. */
+const reviewOf = (context: WorkContext, at: Target, record: WorkRecord | null) =>
+  reviewState(context, reviewItem(at), record)?.state ?? null;
+
+/** What the one who takes an item learns of the review that it needs; null when nothing is left to do. */
+export const reviewNeed = (review: ReviewState | null): string | null =>
+  review === null || review === "passed"
     ? null
-    : planState(file);
-}
+    : review === "changes-required"
+      ? "Its last review requires changes, and it needs a pass before you close it"
+      : "It needs a review before you close it";
 
 /** Whether the item has to get its plan written or approved before it is built. */
-const planWaits = (at: Target, record: WorkRecord | null): boolean =>
-  !["approved", null].includes(planOf(at, record));
+const planWaits = ({ layout }: WorkContext, at: Target, record: WorkRecord | null): boolean =>
+  !["approved", null].includes(planOf(layout, at, record));
 
 /** The command that asks the user to approve the plan of `item`. */
 const planQuestion = (item: string): string =>
@@ -260,24 +266,24 @@ export function planSteps(
   return [
     ...(plan === "missing"
       ? [
-          "Write the approach, what will change, the rejected alternatives and the risks in the Plan section " +
-            `of ${path}. Commit only that file, on the default branch.`,
+          "Write the approach, what will change, the rejected alternatives and the risks in the section " +
+            `\`## Plan\` of ${path}, after Scope. Commit only that file, on the default branch.`,
         ]
       : []),
     `${plan === "missing" ? "Run" : "Unless you asked already, run"} \`${kit(planQuestion(item))}\`. ` +
       "Ask the user and wait for the answer. " +
       "If they want changes, change the plan and ask again.",
-    `Once they approve it, set \`plan: approved (user, YYYY-MM-DD)\` in ${path}, commit that on the ` +
-      `default branch and run \`${kit(`work take ${item}`)}\` again, which prints the next command.`,
+    `Once they approve it, set \`plan: approved (user, YYYY-MM-DD)\` in the front matter of ${path}, ` +
+      `commit that on the default branch and run \`${kit(`work take ${item}`)}\` again, which prints the next command.`,
   ];
 }
 
 /** Refuse an item whose plan is not approved on the default branch. */
-function requirePlan(at: Target, record: WorkRecord | null): void {
-  if (!planWaits(at, record)) {
+function requirePlan(context: WorkContext, at: Target, record: WorkRecord | null): void {
+  if (!planWaits(context, at, record)) {
     return;
   }
-  const first = planOf(at, record) === "missing" ? "write the plan, " : "";
+  const first = planState(at.file) === "missing" ? "write the plan, " : "";
   throw new ReasonedStoreError(
     "work-plan-unapproved",
     reasonLine(
@@ -287,10 +293,10 @@ function requirePlan(at: Target, record: WorkRecord | null): void {
   );
 }
 
-/** The command after the work on an item: its review where the project needs one, else its close. */
+/** The command after the work on an item: the review that it needs, else its close. */
 function afterWork(context: WorkContext, at: Target, record: WorkRecord): string {
-  const { state = "passed" } = reviewState(context, reviewItem(at), record) ?? {};
-  return `work ${state === "passed" ? "close" : "review"} ${itemName(at)}`;
+  const waits = !["passed", null].includes(reviewOf(context, at, record));
+  return `work ${waits ? "review" : "close"} ${itemName(at)}`;
 }
 
 /** Whether the named session runs: false once it left. */
@@ -476,11 +482,13 @@ export async function workStartAddress(
   return address;
 }
 
-/** The body of the message `id` that gives the item to its one-off session; `next` is its first command. */
-function startBody(context: WorkContext, at: Target, id: string, next: string): string {
+/** The body of the message `id` that gives the item to its one-off session. */
+function startBody(context: WorkContext, at: Target, id: string, record: WorkRecord): string {
+  const next = nextStep(context, at, record);
   const kit = (args: string) => command(context.entry, context.layout.root, args);
   const item = itemName(at);
-  const plan = planSteps(planState(at.file), item, at.file.path, kit);
+  const plan = planSteps(planOf(context.layout, at, record), item, at.file.path, kit);
+  const review = reviewNeed(reviewOf(context, at, record));
   const build = `Run \`${next.startsWith("work ") ? kit(next) : next}\`${
     next.startsWith("work ") ? " once the work is done" : ""
   }. The rules of your work name the steps that follow.`;
@@ -492,7 +500,9 @@ function startBody(context: WorkContext, at: Target, id: string, next: string): 
   ];
   return [
     `You have the work item ${item}, and this session was started for it. Its work file is ` +
-      `${at.file.path}.${plan.length > 0 ? " It needs an approved plan before you build it." : ""}`,
+      `${at.file.path}.${plan.length > 0 ? " It needs an approved plan before you build it." : ""}${
+        review === null ? "" : ` ${review}.`
+      }`,
     "",
     ...steps.map((step, index) => `${index + 1}. ${step}`),
     "",
@@ -509,7 +519,7 @@ function startBody(context: WorkContext, at: Target, id: string, next: string): 
  * one what follows the work.
  */
 function nextStep(context: WorkContext, at: Target, record: WorkRecord): string {
-  if (planWaits(at, record)) {
+  if (planWaits(context, at, record)) {
     return planQuestion(itemName(at));
   }
   const { id } = at.ref;
@@ -546,8 +556,9 @@ export async function workTake(
   const next = nextStep(context, at, written.record);
   const result = await wakeWorkNotice(context, { ...output(at, written, next), ...notice });
   await wakeForItem(context, itemName(at));
-  const plan = planOf(at, written.record);
-  return { ...result, ...placed, plan, [pulledJournal]: pulled, warnings };
+  const plan = planOf(context.layout, at, written.record);
+  const review = reviewOf(context, at, written.record);
+  return { ...result, ...placed, plan, [pulledJournal]: pulled, review, warnings };
 }
 
 /**
@@ -616,7 +627,7 @@ async function recordTake(context: WorkContext, item: ItemRef, input: TakeInput)
     const id =
       oneOff !== undefined
         ? sendWorkStart(store, actor, taken.record, { ...session, address }, (message) =>
-            startBody(context, at, message, nextStep(context, at, taken.record)),
+            startBody(context, at, message, taken.record),
           )
         : taken.duplicate || session.name === self
           ? null
@@ -697,7 +708,7 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
   return withWorkWrite(context, (store) => {
     const written = unblockWork(store, actor, { author, ref: at.ref });
     const next =
-      written.record.startedAt === null || planWaits(at, written.record)
+      written.record.startedAt === null || planWaits(context, at, written.record)
         ? `work take ${itemName(at)}`
         : afterWork(context, at, written.record);
     return output(at, written, next);
@@ -712,8 +723,9 @@ interface ReviewOutput extends Pick<WorkReview, "base" | "findings" | "head" | "
 }
 
 /**
- * `work review`: a fresh reviewer of the harness that the project's `review` names judges the
- * item's change, and the store records what it said. Nothing is recorded of a run that fails.
+ * `work review`: a fresh reviewer of the harness that the project's or the user's `review` names judges
+ * the item's change, and the store records what it said, also for an item that needs no review. Nothing is
+ * recorded of a run that fails.
  */
 export async function workReview(
   context: WorkContext,
@@ -722,12 +734,6 @@ export async function workReview(
 ): Promise<ReviewOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
-  if (context.layout.config.projects[at.project.id]?.review === undefined) {
-    throw new ReasonedStoreError(
-      "review-not-configured",
-      reasonLine(`set projects.${at.project.id}.review in coordination-kit.json`),
-    );
-  }
   const user = readUserConfig();
   const reviewer = reviewerOf(user, context.layout, at.project.id);
   requireStatus(at, [...OPEN_STATUSES, "done"], "work-not-open");
@@ -737,7 +743,7 @@ export async function workReview(
   if (record?.finishedAt != null) {
     throw new StoreError("work-finished");
   }
-  requirePlan(at, record);
+  requirePlan(context, at, record);
   const { change, prompt } = reviewRequest(context, reviewItem(at), record, user);
   const report = await runReviewer(context.env, reviewer, prompt, limits);
   const review = { ...change, ...report, harness: reviewer.harness };
@@ -754,7 +760,7 @@ export async function workReview(
 }
 
 /**
- * Refuse a done item with `review-required` unless a passing review covers its release, and return
+ * Refuse a done item with `review-required` that needs a review unless a passing one covers its release, and return
  * the released commit that it covers. With `unreviewed`, a reason that only the operator may give,
  * return that reason to record.
  */
@@ -829,9 +835,9 @@ interface UnverifiedOutput extends Pick<
  * `work close`: close an item as its work file on the default branch says. A done item is released:
  * its commit is pushed and every CI run that `ci` reports on it after its wait passed, else the
  * item stays open and the result reports the runs under `ci`; `ci` reports nothing for a project
- * without a forge. In a project that sets `review` it also needs its review; see `requireReview`.
- * The finish records the released commit, and is refused when the work file has another status or `done` commit
- * after the wait, or the review no longer covers it.
+ * without a forge. An item that needs a review also needs its pass; see `requireReview`.
+ * The finish records the released commit, and is refused when the work file has another status, need or `done`
+ * commit after the wait, or the review no longer covers it.
  * A done item whose plan is not approved is `work-plan-unapproved`. A superseded item needs a successor
  * there; a cancelled one closes. The owner of its open parent gets a message. `next` removes the
  * item's worktree and branch, when they exist.
@@ -870,7 +876,7 @@ export async function workClose(
   }
   const done = status === "done" ? doneCommit(context.git, at.project, at.file.path) : null;
   const review = (store: Store) => {
-    requirePlan(at, readWorkRecord(store, at.ref));
+    requirePlan(context, at, readWorkRecord(store, at.ref));
     return requireReview(context, at, actor, unreviewed, store);
   };
   const { commit, reason } = await withStore(context, review, { existingOnly: true });
@@ -898,7 +904,9 @@ export async function workClose(
     const file = readMainWorkFile(context.git, at.project, at.ref.id);
     if (
       file?.status !== status ||
-      planState(file) !== planState(at.file) ||
+      planOf(context.layout, { ...at, file }, null) !== planOf(context.layout, at, null) ||
+      needs(context.layout, { ...at, file }, null, "review") !==
+        needs(context.layout, at, null, "review") ||
       (done !== null && doneCommit(context.git, at.project, at.file.path) !== done)
     ) {
       throw new ReasonedStoreError(
@@ -995,13 +1003,12 @@ export async function workShow(context: WorkContext, item: ItemRef) {
     },
     { existingOnly: true },
   );
-  const review = at === undefined ? undefined : reviewState(context, reviewItem(at), record)?.state;
   const placed = at ?? { project: item.project, ref, registry: registry(context) };
   return {
     ...shown,
     ...(await placement(context, placed, record)),
-    plan: at === undefined ? null : planOf(at, record),
-    ...(review === undefined ? {} : { review }),
+    plan: at === undefined ? null : planOf(context.layout, at, record),
+    review: at === undefined ? null : reviewOf(context, at, record),
   };
 }
 

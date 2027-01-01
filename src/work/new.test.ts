@@ -142,6 +142,36 @@ it("writes a new item's work file for its owner and lists it from a linked workt
     );
     expect(checkWork("test-host", repo)).toMatchObject({ findings: [], ok: true });
     rmSync(planned);
+    // A review needs a harness that reviews.
+    const reviewed = ["work", "new", "sample-0009", ...scope, "--review"];
+    const unnamed = await run(repo, ...reviewed);
+    expect(unnamed.code).not.toBe(0);
+    expect(unnamed.err).toContain("/projects/sample/review: names no harness");
+    expect(existsSync(planned)).toBe(false);
+    const configFile = join(repo, "coordination-kit.json");
+    const config = readFileSync(configFile, "utf8");
+    const configure = (settings: object) => {
+      const changed = JSON.parse(config);
+      Object.assign(changed.projects.sample, settings);
+      writeFileSync(configFile, JSON.stringify(changed));
+    };
+    const fields = async (...options: string[]) => {
+      expect(await run(repo, "work", "new", "sample-0009", ...scope, ...options)).toMatchObject({
+        code: 0,
+      });
+      expect(checkWork("test-host", repo)).toMatchObject({ findings: [], ok: true });
+      const text = readFileSync(planned, "utf8");
+      rmSync(planned);
+      return [...text.matchAll(/^(?:plan|review): .*|^## Plan$/gmu)].map(([line]) => line);
+    };
+    configure({ review: { harness: "claude" } });
+    expect(await fields()).toEqual([]);
+    expect(await fields("--review")).toEqual(["review: required"]);
+    const both = ["plan: required", "review: required", "## Plan"];
+    expect(await fields("--plan", "--review")).toEqual(both);
+    configure({ plan: { required: true }, review: { harness: "claude", required: true } });
+    expect(await fields()).toEqual(both);
+    writeFileSync(configFile, config);
     // The item exists once its work file is on the default branch.
     expect(await run(repo, "work", "take", "sample-0001")).toMatchObject({
       code: 3,

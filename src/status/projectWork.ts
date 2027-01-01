@@ -2,6 +2,7 @@
 // what is planned. It reads the local Git repository without a fetch.
 import type { GitRunner } from "../core/git.ts";
 import { errorText } from "../work/failure.ts";
+import type { ReviewState } from "../work/review.ts";
 import type { PlanState } from "../workfiles/files.ts";
 import { CLOSED, type InventoryItem, type WorkInventory } from "./inventory.ts";
 
@@ -47,6 +48,8 @@ interface StatusItem {
   readonly blocked: boolean | null;
   /** The state of the plan that it needs; null when it needs none. */
   readonly plan: PlanState | null;
+  /** The state of the review that it needs; null when it needs none, or without the store. */
+  readonly review: ReviewState | null;
   /** The session that has it, or null. */
   readonly session: string | null;
 }
@@ -124,10 +127,10 @@ function openBranches(git: GitRunner, checkout: string, main: string): Branch[] 
 }
 
 function statusItem(item: InventoryItem, storeRead: boolean): StatusItem {
-  const { assignee, blocked, id, milestone, plan, title } = item;
+  const { assignee, blocked, id, milestone, plan, review, title } = item;
   return storeRead
-    ? { blocked, id, milestone, plan, session: assignee, title }
-    : { blocked: null, id, milestone: null, plan, session: null, title };
+    ? { blocked, id, milestone, plan, review, session: assignee, title }
+    : { blocked: null, id, milestone: null, plan, review, session: null, title };
 }
 
 /** What Git shows of a project whose default branch is at `main`. */

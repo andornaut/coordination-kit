@@ -161,14 +161,19 @@ it("gives the item to a session of its own, with one message", async () => {
   expect(kept.json.sessions[0].removed).toBeUndefined();
 });
 
-it("tells the session to get a plan approved before it builds the item", async () => {
+it("tells the session to get a plan approved before it builds the item, and of its review", async () => {
   const { kit, sent, start } = setup();
   commit(kit, "Plan", {
-    "docs/work/sk-0001.md": workFile("sk-0001", "Item", "approved", { plan: "required" }),
+    "docs/work/sk-0001.md": workFile("sk-0001", "Item", "approved", {
+      plan: "required",
+      review: "required",
+    }),
   });
   const { task } = (await start()).json.sessions[0];
   const body = String(sent().find(({ payload }) => payload.id === task)!.payload.body);
-  expect(body).toContain("It needs an approved plan before you build it.\n\n1. Run ");
+  expect(body).toContain(
+    "It needs an approved plan before you build it. It needs a review before you close it.\n\n1. Run ",
+  );
   expect(body).toContain("2. Write the approach");
   expect(body).toMatch(/\n3\. Run `.* --workspace \S+ question open --work \S+:sk-0001 --title /u);
   expect(body).toMatch(/\n4\. Once they approve it, .* --workspace \S+ work take \S+:sk-0001`/u);

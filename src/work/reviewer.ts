@@ -29,7 +29,7 @@ type ReviewConfig = Omit<ReviewSettings, "harness"> & Required<Pick<ReviewSettin
  * that it names; without one, the settings of the harness for sessions apply.
  */
 export function reviewerOf(user: UserConfig, { config }: Layout, project: string): ReviewConfig {
-  const own = config.projects[project]!.review!;
+  const own = config.projects[project]?.review ?? {};
   const harness = own.harness ?? user.review?.harness;
   if (harness === undefined) {
     const at = `/projects/${project}/review`;
@@ -37,7 +37,7 @@ export function reviewerOf(user: UserConfig, { config }: Layout, project: string
       `${at}: names no harness; set harness to claude or codex here, or in review of ${user.path}`,
     ]);
   }
-  const shared = user.review?.harness === harness ? user.review : {};
+  const shared: ReviewSettings = user.review?.harness === harness ? user.review : {};
   const sessions = launchSettings(config.launch, user).harnesses[harness];
   const effort = own.effort ?? shared.effort ?? sessions.effort;
   const model = own.model ?? shared.model ?? sessions.model;

@@ -369,13 +369,13 @@ export const SPECS = {
     summary: "print a work item's store events in order, also once its work file is deleted",
   },
   "work new": {
-    forms: [["[WORK]", "title", "scope", "role?", "approved?", "plan?"]],
+    forms: [["[WORK]", "title", "scope", "role?", "approved?", "plan?", "review?"]],
     options: WORK_NEW_OPTIONS,
     summary:
       "write the work file of a new item, proposed or approved, without committing it; the item " +
       "exists once the file is on the default branch; WORK is [PROJECT:]PREFIX-NNNN, or " +
       "PROJECT: alone or nothing for the next free ID; with --plan, the item needs a plan that the user " +
-      "approves before it is built",
+      "approves before it is built; with --review, it needs a passing review before it closes",
     values: { approved: "REF", scope: "TEXT" },
   },
   "work take": {
@@ -406,9 +406,9 @@ export const SPECS = {
     forms: [["WORK"]],
     options: {},
     summary:
-      "have a fresh agent of the harness that the project's review setting names review the committed " +
-      "change of an item, and record its verdict, which work close then needs; exits 1 when changes " +
-      "are required",
+      "have a fresh agent of the harness that the review settings name review the committed " +
+      "change of an item, and record its verdict; an item that needs a review closes only after a pass; " +
+      "exits 1 when changes are required",
   },
   "work close": {
     forms: [["WORK", "ci-timeout?", "unreviewed?"]],
@@ -417,7 +417,7 @@ export const SPECS = {
       "close an item as its work file on the default branch says: a done item once its released " +
       "commit is pushed and its CI passed, or had no runs for 120 seconds, a cancelled or superseded one at once; " +
       "a one-off session of the item then ends; " +
-      "--unreviewed, for the user in a plain shell, closes it without the review that its project needs",
+      "--unreviewed, for the user in a plain shell, closes it without the review that it needs",
     values: { "ci-timeout": "DURATION", unreviewed: "REASON" },
   },
   "work sync": {

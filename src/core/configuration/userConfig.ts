@@ -23,7 +23,7 @@ export interface UserConfig {
   /** Whether `session start` and `session restart` first update the harnesses that they launch. */
   readonly autoUpdate: boolean;
   readonly launch: LaunchValues;
-  /** Defaults for the `review` of the projects that set one. */
+  /** Defaults for the `review` of each project. */
   readonly review?: ReviewSettings;
   /** Folders in which commands are looked for before those of PATH. */
   readonly searchPath: readonly string[];
@@ -129,7 +129,7 @@ function parse(path: string, text: string): UserConfig {
       autoUpdate: checkBoolean(issues, "/autoUpdate", autoUpdate) && autoUpdate,
       launch: checkLaunch(issues, launch, "user"),
       path,
-      ...(review === undefined ? {} : { review: checkReview(issues, "/review", review) }),
+      ...(review === undefined ? {} : { review: checkReview(issues, "/review", review, "user") }),
       searchPath: checkSearchPath(issues, searchPath),
       trustedParents: checkParents(issues, trustedParents),
     };

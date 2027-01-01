@@ -3,6 +3,7 @@
 // `approved` with the approval reference.
 import { join } from "node:path";
 
+import { readUserConfig } from "../core/configuration/userConfig.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { refTip } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
@@ -18,7 +19,9 @@ import {
   readMainWorkFile,
 } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import { projectRequires } from "./needs.ts";
 import { defaultBranchRef, type Project, projectCheckout } from "./projects.ts";
+import { reviewerOf } from "./reviewer.ts";
 import { ensureDirectory, workFile } from "./workFile.ts";
 import { callerWorktree, worktreeFor } from "./worktree.ts";
 
@@ -29,8 +32,10 @@ interface NewWork {
   readonly owner: string;
   /** The approval reference, such as `user, 2026-12-18`; without it the file is `proposed`. */
   readonly approved?: string;
-  /** Whether the item needs an approved plan before it is built. */
+  /** Whether the item needs an approved plan before it is built, also when its project asks for none. */
   readonly plan: boolean;
+  /** Whether the item needs a passing review, also when its project asks for none. */
+  readonly review: boolean;
 }
 
 const PRIVATE_TEXT: Readonly<Record<PrivateText, string>> = {
@@ -76,7 +81,8 @@ function nextId(short: string, known: Iterable<string>, others: ReadonlySet<stri
  * a work file on the default branch or in the worktree is `work-file-exists`; one the store records
  * as work, the summaries on that branch cover or another project of the checkout has is
  * `work-exists`. Text that `check` rejects, such
- * as a UUID or `hostname`, is `text-not-public`.
+ * as a UUID or `hostname`, is `text-not-public`. An item that needs a review is `config-invalid` when no
+ * configuration names a harness for it. The file has the fields of what the item or its project asks for.
  */
 export async function workNew(
   hostname: string,
@@ -89,6 +95,12 @@ export async function workNew(
   if (input.approved !== undefined) {
     workText(input.approved, "approval-invalid");
     publicText(hostname, "--approved", input.approved);
+  }
+  const needed = (need: "plan" | "review") =>
+    input[need] || projectRequires(context.layout, project.id, need);
+  const review = needed("review");
+  if (review) {
+    reviewerOf(readUserConfig(), context.layout, project.id);
   }
   publicText(hostname, "--title", input.title);
   publicText(hostname, "--scope", input.scope);
@@ -138,7 +150,7 @@ export async function workNew(
   }
   const id = given ?? nextId(context.layout.config.projects[project.id]!.short, own, others);
   const status = input.approved === undefined ? "proposed" : "approved";
-  const content = workFile(project, { ...input, id, status });
+  const content = workFile(project, { ...input, id, plan: needed("plan"), review, status });
   let directory = projectDir;
   for (const part of ["docs", "work"]) {
     directory = join(directory, part);

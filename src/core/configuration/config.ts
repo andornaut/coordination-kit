@@ -19,7 +19,14 @@ import {
   Issues,
   type Json,
 } from "../validate.ts";
-import { checkLaunch, checkReview, type LaunchValues, type ReviewSettings } from "./launch.ts";
+import {
+  checkLaunch,
+  checkRequirement,
+  checkReview,
+  type LaunchValues,
+  type Requirement,
+  type ReviewSettings,
+} from "./launch.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
@@ -45,8 +52,10 @@ export interface ProjectEntry extends ProjectRoles {
    * top-level one.
    */
   readonly instructionsRoot?: string;
-  /** Present, `work close` needs a passing review; the user's configuration holds its defaults. */
-  readonly review?: ReviewSettings;
+  /** Whether each work item needs a plan that the user approved. */
+  readonly plan?: Requirement;
+  /** How to review, with defaults in the user's configuration, and whether each work item needs it. */
+  readonly review?: ReviewSettings & Requirement;
   /** Whether `work sync` may share the project's work on its journal branch; default false. */
   readonly workSync: boolean;
   /** The size limits of `docs/summaries/`. */
@@ -152,6 +161,7 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
       "instructionsRoot",
       "name",
       "short",
+      "plan",
       "review",
       "roles",
       "defaultRole",
@@ -183,8 +193,14 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
   if (value.instructionsRoot !== undefined) {
     checkRelativePath(issues, `${at}/instructionsRoot`, value.instructionsRoot);
   }
+  const plan =
+    value.plan === undefined
+      ? {}
+      : { plan: checkRequirement(issues, `${at}/plan`, [], value.plan) };
   const review =
-    value.review === undefined ? {} : { review: checkReview(issues, `${at}/review`, value.review) };
+    value.review === undefined
+      ? {}
+      : { review: checkReview(issues, `${at}/review`, value.review, "project") };
   const summaries = checkSummaries(issues, `${at}/summaries`, value.summaries);
   const { defaultRole, roles } = checkRoles(issues, at, id, value);
   if (issues.list.length > before) {
@@ -197,6 +213,7 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
     defaultRole,
     name: (value.name as string | undefined) ?? id,
     path: value.path as string,
+    ...plan,
     ...review,
     roles,
     short: (value.short as string | undefined) ?? id,

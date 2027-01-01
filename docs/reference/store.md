@@ -424,7 +424,7 @@ assignee to the record's `previous`. `work sync` shares `work.started` without t
 
 `work.reviewed` records `{repository, id, verdict, findings, base, head, paths, harness}`, where `paths` are the files that the
 reviewed change touches. A finding's text that has the shape of a secret is left out. The event stays while the item is open and moves with
-its project. `work sync` does not share it: on another machine the item is `review-required` until it is reviewed
+its project. `work sync` does not share it: on another machine an item that needs a review is `review-required` until it is reviewed
 there, while a close on the machine that has the review is shared.
 
 `work.started`, `work.blocked`, `work.unblocked` and `work.finished` also record `author`, `{name, email}` from Git's
@@ -453,6 +453,6 @@ names it, and a `cancelled` item; see [work close](commands.md#work-close).
 
 The `work.finished` payload is `{repository, id, author, owner, sha}` for `done`, where `repository` holds
 the project ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
-`successors` for `superseded`. `unreviewed` is the user's reason for a close without the review that the project needs. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `started`, else `recorded`.
+`successors` for `superseded`. `unreviewed` is the user's reason for a close without the review that the item needs. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `started`, else `recorded`.
 `work show` prints the owner, the work file's status and title, the record or null, the
 assignment, the branch and the worktree. `work history` prints the item's events in order.
