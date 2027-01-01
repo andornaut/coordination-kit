@@ -365,13 +365,13 @@ key in Grok.
 - The window and the second one share a leader, Grok's background process, with a socket of its own for the session:
   `~/.grok/leader-kit-ID8-START.sock`.
 - The second window runs in a tmux server of its own, named `coordination-kit-grok-PID-N`, and not in yours. It ends itself after 30
-  seconds when the companion cannot.
+  seconds when the companion cannot. Each of the two then removes the socket file of that server, which tmux leaves.
 - The companion is connected only while the window has exactly one conversation open, as `~/.grok/active_sessions.json`
   says. After `/new` the window has two, so no message wakes it until `session restart`. After `/fork` the
   companion follows to the new one.
 - When Grok does not list the second window within 10 seconds, as when another model or effort was chosen for all
   sessions, the notice was not sent and the wakes of that window end until `session restart`.
-- It reads `active_sessions.json` and writes no log or file. It ends with the window, and keeps the code that it
+- The companion reads `active_sessions.json` and writes no log or file. It ends with the window, and keeps the code that it
   started with until then. It takes about 50 MB of memory, and the leader about 110 MB.
 
 In these cases `status` reports `session-not-connected`, and the messages wait for `msg list`. A Grok that the user

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   symlinkSync,
@@ -47,15 +48,22 @@ if (mode !== "none") {
 setInterval(() => {}, 1000);
 `;
 
-// A tmux that notes each call, and runs the command of a new session.
+// A tmux that notes each call, runs the command of a new session, and leaves the socket file of its server.
 const TMUX = `#!${process.execPath}
 import { spawn } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 const argv = process.argv.slice(2);
+if (process.env.TMUX !== undefined) throw new Error("the server of the user");
+const socket = process.env.HOME + "/sockets dir/" + argv[1];
+writeFileSync(socket, "");
 appendFileSync(process.env.HOME + "/tmux", JSON.stringify(argv) + "\\n");
 const [file, ...args] = argv.slice(argv.indexOf("/bin/sh"));
-const child = spawn(file, args, { detached: true, stdio: ["pipe", "ignore", "ignore"] });
-console.log(child.pid);
+const child = spawn(file, args, {
+  detached: true,
+  env: { ...process.env, TMUX: socket + ",1,0" },
+  stdio: ["pipe", "ignore", "ignore"],
+});
+console.log(child.pid + " " + socket);
 process.exit();
 `;
 
@@ -63,9 +71,12 @@ process.exit();
 async function opened({ sleep }: { sleep?: string } = {}) {
   const base = realpathSync(scratchDirectory("ck-grok-"));
   const bin = join(base, "bin");
-  for (const directory of [bin, join(base, ".grok")]) {
+  const sockets = join(base, "sockets dir");
+  for (const directory of [bin, join(base, ".grok"), sockets]) {
     mkdirSync(directory);
   }
+  // The socket of another server of the user.
+  writeFileSync(join(sockets, "default"), "");
   const program = (name: string, text: string) =>
     writeFileSync(join(bin, name), text, { mode: 0o755 });
   // The command is a link to the file of its version.
@@ -103,7 +114,8 @@ async function opened({ sleep }: { sleep?: string } = {}) {
           .split("\n")
           .map((line) => JSON.parse(line) as T)
       : [];
-  const seconds = () => read<{ argv: string[]; config: string; pid: number; tmux: null }>("second");
+  const seconds = () =>
+    read<{ argv: string[]; config: string; pid: number; tmux: string }>("second");
   onTestFinished(() => {
     for (const { pid } of [...seconds(), { pid: window.pid! }]) {
       if (processIdentity(pid) !== null) {
@@ -126,17 +138,22 @@ async function opened({ sleep }: { sleep?: string } = {}) {
     /** Let the window have the conversations IDS open. */
     show: (...ids: string[]) =>
       writeFileSync(rows, JSON.stringify(ids.map((id) => ({ ...own!, session_id: id })))),
+    sockets: () => readdirSync(sockets),
     window,
   };
 }
 
-/** That no window got a key or a signal that it can see, and that tmux only started servers of its own. */
-function untouched({ client, read }: Awaited<ReturnType<typeof opened>>) {
+/**
+ * That no window got a key or a signal that it can see, and that tmux only started servers of its own, whose
+ * socket files are gone.
+ */
+function untouched({ client, read, sockets }: Awaited<ReturnType<typeof opened>>) {
   expect([read("keys"), read("signals")]).toEqual([[], []]);
+  expect(sockets()).toEqual(["default"]);
   for (const [index, call] of read<string[]>("tmux").entries()) {
     expect(call.slice(0, 11)).toEqual([
       ...["-L", `coordination-kit-grok-${client()}-${index + 1}`, "-f", "/dev/null"],
-      ...["new-session", "-d", "-P", "-F", "#{pane_pid}", "-x", "120"],
+      ...["new-session", "-d", "-P", "-F", "#{pane_pid} #{socket_path}", "-x", "120"],
     ]);
     expect(call.filter((word) => /^(?:send|kill|paste|set-buffer|;)/u.test(word))).toEqual([]);
   }
@@ -164,7 +181,8 @@ it("gives a notice as the argument of a second window, which it then kills", asy
     "notice one",
   ]);
   expect(read<string[]>("tmux")[0]).toContain(join(bin, "grok-1"));
-  expect([first!.config, first!.tmux]).toEqual(['{"ui":{"a":1},"models":{"default":"m"}}', null]);
+  expect(first!.config).toBe('{"ui":{"a":1},"models":{"default":"m"}}');
+  expect(first!.tmux).toMatch(/\/sockets dir\/coordination-kit-grok-\d+-1,1,0$/u);
   expect(read<{ config: string }>("window")[0]!.config).toBe(first!.config);
   // Of those that come meanwhile only the last one counts.
   notify("notice two", 1);

@@ -63,8 +63,10 @@ and `Ctrl-b d` leaves tmux while the agents keep running.
 - **An old title in the Claude app.** A session gets its new title when it is launched again. Until then, run
   `/rename NAME` in the session.
 - **A root whose `origin` URL has a path segment named `.git`.** Claude Remote Control refuses it. Set another URL.
-- **A Grok or Vibe session without wakes.** `status` reports `session-not-connected`. If the window shows another conversation,
+- **A Vibe session without wakes.** `status` reports `session-not-connected`. If the window shows another conversation,
   go back to the session's own. Otherwise run the restart that it names.
+- **A Grok session without wakes.** `status` reports `session-not-connected`, as after `/new`. Run the restart that it
+  names. Going back to the earlier conversation in the window does not help.
 
 ## Codex conversations
 

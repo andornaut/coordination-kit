@@ -2,9 +2,9 @@
 // window, as a child of Grok. It connects the session to the wake service, and gives it each notice through a
 // second window that it opens unseen on the leader of the first, with the notice as its launch argument.
 // Grok queues that behind a running turn or an open question. Nothing here presses a key, because a key
-// can answer a question that opens at that moment. It ends with the window, and writes nothing anywhere.
+// can answer a question that opens at that moment. It ends with the window, and writes no file.
 import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 
 import { type Notice, subscribe } from "../extensions/pi-roam/service.ts";
 import { grokConfig } from "./adapters/grok/config.ts";
@@ -22,9 +22,11 @@ const ATTACH_MS = 10_000;
 const SETTLE_MS = 2_000;
 /**
  * Ends a second window whose companion died. Only SIGKILL leaves a question open that waits in the first
- * window: Grok answers it as cancelled when a window ends in any other way.
+ * window: Grok answers it as cancelled when a window ends in any other way. In the pane TMUX starts with the
+ * path of the socket of the pane's own server, which tmux leaves behind.
  */
-const SECOND = '(sleep 30; kill -9 $$) </dev/null >/dev/null 2>&1 & exec "$@"';
+// eslint-disable-next-line no-template-curly-in-string -- an expansion of the shell
+const SECOND = '(sleep 30; rm -f "${TMUX%%,*}"; kill -9 $$) </dev/null >/dev/null 2>&1 & exec "$@"';
 
 const wait = (ms: number): Promise<void> =>
   new Promise((done) => {
@@ -49,6 +51,8 @@ function accompany(pid: number, root: string, argv: readonly string[]): void {
   /** The last notice that was tried. It can have arrived also when that is not known. */
   let tried: number | undefined;
   let second: { readonly pid: number; readonly startTime: string } | undefined;
+  /** The socket of the tmux server of the second window. */
+  let socket: string | undefined;
   let giving = false;
   /** A notice did not arrive, so the wakes of this window ended. */
   let over = false;
@@ -77,6 +81,10 @@ function accompany(pid: number, root: string, argv: readonly string[]): void {
       process.kill(second.pid, "SIGKILL");
     }
     second = undefined;
+    if (socket !== undefined) {
+      rmSync(socket, { force: true });
+      socket = undefined;
+    }
   };
 
   const end = (): void => {
@@ -90,18 +98,21 @@ function accompany(pid: number, root: string, argv: readonly string[]): void {
     const env = { ...process.env };
     delete env.TMUX;
     const args = ["--leader", "--leader-socket", leader, "--resume", conversation];
-    // A tmux server of its own for each window, which ends with it.
+    // A tmux server of its own for each window, which ends with it but leaves its socket file. With one name
+    // for all, a new window can meet the server that is ending.
     const server = ["-L", `coordination-kit-grok-${process.pid}-${windows}`, "-f", "/dev/null"];
-    const started = Number(
-      execFileSync(
-        "tmux",
-        [
-          ...[...server, "new-session", "-d", "-P", "-F", "#{pane_pid}", "-x", "120", "-y", "40"],
-          ...["/bin/sh", "-c", SECOND, "sh", grok, ...args, "--permission-mode", mode, text],
-        ],
-        { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"], timeout: ATTACH_MS },
-      ),
-    );
+    const printed = execFileSync(
+      "tmux",
+      [
+        ...[...server, "new-session", "-d", "-P", "-F", "#{pane_pid} #{socket_path}"],
+        ...["-x", "120", "-y", "40"],
+        ...["/bin/sh", "-c", SECOND, "sh", grok, ...args, "--permission-mode", mode, text],
+      ],
+      { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"], timeout: ATTACH_MS },
+    ).trimEnd();
+    const space = printed.indexOf(" ");
+    const started = Number(printed.slice(0, space));
+    socket = printed.slice(space + 1);
     second = processIdentity(started) ?? undefined;
     const deadline = Date.now() + ATTACH_MS;
     while (!conversations(started).includes(conversation)) {
