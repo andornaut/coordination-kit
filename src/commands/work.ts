@@ -319,7 +319,7 @@ export const workShow = verb(
     const shown = await showFile(context, item);
     return {
       ...shown,
-      [checkout]: item.project.checkout,
+      [checkout]: shown.workFile?.branch === item.project.branch ? item.project.checkout : null,
       [starter]: otherStarter(shown.record?.startedBy ?? null, viewer(context, item.project)),
     };
   },

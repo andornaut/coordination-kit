@@ -24,43 +24,59 @@ import {
   workFilePath,
 } from "./projects.ts";
 
-export interface MainWorkFile {
+export interface CommittedWorkFile {
   readonly path: string;
+  /** The branch whose file counts: the default branch, or the item's own. */
+  readonly branch: string;
   readonly fields: Readonly<Record<string, FrontMatterValue>>;
   readonly text: string;
+  /** The status that counts: `done` on the item's own branch is still `approved`, until the merge. */
   readonly status: string | null;
   readonly title: string | null;
 }
 
-function invalidMainWorkFile(project: Project, id: string, reason: string): ReasonedStoreError {
+function invalidWorkFile(
+  project: Project,
+  id: string,
+  reason: string,
+  branch = project.branch,
+): ReasonedStoreError {
   const path = workFilePath(project, id);
   return new ReasonedStoreError(
     "work-file-invalid",
-    failureReason(`${path} on ${defaultBranchRef(project)}: ${reason}`),
+    failureReason(`${path} on refs/heads/${branch}: ${reason}`),
   );
 }
 
-/** Validate committed work-file text; null names a path that is not a regular file. */
-export function parseMainWorkFile(project: Project, id: string, text: string | null): MainWorkFile {
+/** Validate the work-file text committed on `branch`; null names a path that is not a regular file. */
+export function parseWorkFile(
+  project: Project,
+  id: string,
+  text: string | null,
+  branch = project.branch,
+): CommittedWorkFile {
+  const invalid = (reason: string) => invalidWorkFile(project, id, reason, branch);
   if (text === null) {
-    throw invalidMainWorkFile(project, id, "not a regular file");
+    throw invalid("not a regular file");
   }
   const parsed = parseFrontMatter(text);
   if (parsed === null) {
-    throw invalidMainWorkFile(project, id, "no front matter");
+    throw invalid("no front matter");
   }
   if (parsed.problems.length > 0) {
-    throw invalidMainWorkFile(project, id, parsed.problems.join("; "));
+    throw invalid(parsed.problems.join("; "));
   }
   const { fields } = parsed;
   const value = (key: string) => (typeof fields[key] === "string" ? fields[key] : null);
   if (value("id") !== id) {
-    throw invalidMainWorkFile(project, id, `id is ${value("id") ?? "missing"}, not ${id}`);
+    throw invalid(`id is ${value("id") ?? "missing"}, not ${id}`);
   }
+  const status = value("status");
   return {
+    branch,
     fields,
     path: workFilePath(project, id),
-    status: value("status"),
+    status: status === "done" && branch !== project.branch ? "approved" : status,
     text,
     title: value("title"),
   };
@@ -77,7 +93,7 @@ export function readMainWorkFile(
   git: GitRunner,
   project: Project,
   id: string,
-): MainWorkFile | null {
+): CommittedWorkFile | null {
   if (project.gitFailed === true) {
     projectCheckout(project);
   }
@@ -96,9 +112,9 @@ export function readMainWorkFile(
     if (error instanceof StoreError) {
       throw error;
     }
-    throw invalidMainWorkFile(project, id, errorText(error));
+    throw invalidWorkFile(project, id, errorText(error));
   }
-  return text === undefined ? null : parseMainWorkFile(project, id, text);
+  return text === undefined ? null : parseWorkFile(project, id, text);
 }
 
 /** Whether a work file's status is one of an open item. */

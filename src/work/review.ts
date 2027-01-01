@@ -9,7 +9,7 @@ import { blobAt, GitError, type GitRunner, refTip } from "../core/git.ts";
 import { ReasonedStoreError, reasonLine } from "../store/types.ts";
 import type { WorkRecord, WorkReview } from "../store/work-records/work.ts";
 import { planState } from "../workfiles/files.ts";
-import { doneCommit, type MainWorkFile } from "./committed.ts";
+import { type CommittedWorkFile, doneCommit } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { needs } from "./needs.ts";
 import { defaultBranchRef, type Project, projectCheckout, projectGitFailed } from "./projects.ts";
@@ -22,7 +22,7 @@ const MAX_DIFF = 250_000;
 interface ReviewItem {
   readonly project: Project;
   readonly id: string;
-  readonly file: Pick<MainWorkFile, "fields" | "path" | "status" | "text">;
+  readonly file: Pick<CommittedWorkFile, "fields" | "path" | "status" | "text">;
 }
 
 /** The change from the commit `base` to the commit `head`. */

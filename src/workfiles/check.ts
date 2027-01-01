@@ -118,7 +118,7 @@ function frontMatterFindings(file: WorkFile, project: OwnerProject | undefined):
   if (approved !== undefined && (typeof approved !== "string" || approved === "")) {
     findings.push({ code: "field-invalid", message: "approved must be a non-empty value", path });
   }
-  const { plan, review } = fields;
+  const { plan } = fields;
   if (plan !== undefined && !validPlan(plan)) {
     const message = "plan must be required or approved (user, YYYY-MM-DD)";
     findings.push({ code: "field-invalid", message, path });
@@ -130,8 +130,10 @@ function frontMatterFindings(file: WorkFile, project: OwnerProject | undefined):
     const message = "plan is approved, but the Plan section is empty";
     findings.push({ code: "field-invalid", message, path });
   }
-  if (review !== undefined && review !== "required") {
-    findings.push({ code: "field-invalid", message: "review must be required", path });
+  for (const key of ["pr", "review"]) {
+    if (fields[key] !== undefined && fields[key] !== "required") {
+      findings.push({ code: "field-invalid", message: `${key} must be required`, path });
+    }
   }
   const related = fields.related;
   if (related !== undefined && (typeof related === "string" || related.some((id) => id === ""))) {

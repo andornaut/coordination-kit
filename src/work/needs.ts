@@ -4,14 +4,14 @@
 import type { Layout } from "../core/configuration/layout.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
 import { type PlanState, planState } from "../workfiles/files.ts";
-import type { MainWorkFile } from "./committed.ts";
+import type { CommittedWorkFile } from "./committed.ts";
 import type { Project } from "./projects.ts";
 
 type Need = "plan" | "review";
 
 interface Item {
   readonly project: Pick<Project, "id">;
-  readonly file: Pick<MainWorkFile, "fields" | "status" | "text">;
+  readonly file: Pick<CommittedWorkFile, "fields" | "status" | "text">;
 }
 
 /** Whether the project asks for NEED in each of its items. */

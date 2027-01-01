@@ -465,7 +465,7 @@ describe("work verbs on work-file items", () => {
       next: `work close ${KIT}:sk-0001`,
       owner: expect.any(String),
       schema: 2,
-      workFile: { path: expect.stringContaining("sk-0001.md"), status: "done" },
+      workFile: { branch: "main", path: expect.stringContaining("sk-0001.md"), status: "done" },
     });
     expect((await workHistoryOf(kit, item)).events.map(({ kind }) => kind)).toEqual([
       "work.started",

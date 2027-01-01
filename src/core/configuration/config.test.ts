@@ -82,11 +82,16 @@ describe("validateConfig", () => {
         ...GAMES,
         projects: { ...GAMES.projects, dogs: { ...GAMES.projects.dogs, ...settings } },
       }).projects.dogs;
-    const required = { plan: { required: true }, review: { harness: "codex", required: true } };
+    const required = {
+      plan: { required: true },
+      pr: { required: true },
+      review: { harness: "codex", required: true },
+    };
     expect(dogs(required)).toMatchObject(required);
     for (const [settings, problem] of [
       [{ plan: { required: "yes" } }, "/projects/dogs/plan/required: must be a boolean"],
       [{ plan: { harness: "codex" } }, "/projects/dogs/plan/harness: unknown key"],
+      [{ pr: { required: "yes" } }, "/projects/dogs/pr/required: must be a boolean"],
       [{ review: { required: 1 } }, "/projects/dogs/review/required: must be a boolean"],
     ] as const) {
       expect(() => dogs(settings)).toThrow(problem);

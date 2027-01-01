@@ -34,7 +34,7 @@ import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 /** The one project of several whose items `work list` shows, or null; kept out of the JSON report. */
 export const onlyProject = Symbol("onlyProject");
 
-/** The directory in which `work show` finds the item's work file; kept out of the JSON report. */
+/** The checkout that holds the item's work file, null for one on the item's branch; kept out of the JSON report. */
 export const checkout = Symbol("checkout");
 
 /** Who else started an item, as `work show` and `work list` name them; kept out of the JSON. */
@@ -177,7 +177,7 @@ export function takeText(
   const { assignee, duplicate, next, notice, plan, project, review, sync, warnings, workFile } =
     result;
   const taker = shownSession(find, assignee!.session);
-  const steps = planSteps(plan, name(result), workFile.path);
+  const steps = planSteps(plan, name(result), workFile);
   const need = reviewNeed(review);
   return withCauses(
     [
@@ -296,7 +296,9 @@ export function showText(
     `${name(result)}${title === null ? "" : `: ${oneLine(title)}`}`,
     workFile === null
       ? "Work file: none on the default branch"
-      : `Work file: ${join(result[checkout] ?? "", workFile.path)}, ${oneLine(workFile.status ?? "without a status")}`,
+      : `Work file: ${join(result[checkout] ?? "", workFile.path)}${
+          result[checkout] === null ? ` on branch ${workFile.branch}` : ""
+        }, ${oneLine(workFile.status ?? "without a status")}`,
     `Owner: ${owner ?? "unknown"}`,
     `State: ${
       record === null || record.state === "recorded"

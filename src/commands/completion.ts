@@ -17,7 +17,8 @@ import { listQuestions } from "../store/decisions/questions.ts";
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { readWorkRecords } from "../store/work-records/work.ts";
-import { committedWorkFiles, isClosed, isOpen } from "../work/committed.ts";
+import { isClosed, isOpen } from "../work/committed.ts";
+import { itemWorkFiles } from "../work/itemFiles.ts";
 import { listProjects, type Project, projectAt } from "../work/projects.ts";
 import { type FrontMatter, parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
@@ -143,9 +144,9 @@ function itemIds(git: GitRunner, project: Project, accepts: Accepts): string[] {
     return [];
   }
   try {
-    return [...committedWorkFiles(git, project)]
+    return [...itemWorkFiles(git, project)]
       .filter(
-        ([id, text]) =>
+        ([id, { text }]) =>
           WORK_ID.test(id) && accepts(project, id, parseFrontMatter(text)?.fields ?? {}),
       )
       .map(([id]) => id);

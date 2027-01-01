@@ -38,6 +38,8 @@ export interface Project {
   readonly remote: string | null;
   /** The project directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
+  /** Whether its configuration asks for a pull request of each item. */
+  readonly requiresPr: boolean;
   readonly roles: readonly string[];
   /** The address a bare `PROJECT` resolves to where one role is needed. */
   readonly defaultRole: string;
@@ -233,6 +235,7 @@ export function listProjects(
         id,
         name: entry.name,
         path,
+        requiresPr: entry.pr?.required === true,
         roles: entry.roles,
         ...(renames === undefined ? {} : { renames }),
       };

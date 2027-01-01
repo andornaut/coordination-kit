@@ -15,6 +15,7 @@ export const REQUIRED_FIELDS = ["id", "title", "status"] as const;
 export const OPTIONAL_FIELDS = [
   "approved",
   "plan",
+  "pr",
   "review",
   "related",
   "supersedes",

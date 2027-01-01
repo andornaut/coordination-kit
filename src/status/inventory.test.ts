@@ -166,7 +166,7 @@ describe("work inventory", () => {
     });
   });
 
-  it("reads each project in two Git calls and writes nothing", async () => {
+  it("reads each project in three Git calls and writes nothing", async () => {
     const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "Item", "approved") } });
     const calls: string[] = [];
     const real = systemGit({ PATH: process.env.PATH });
@@ -174,9 +174,9 @@ describe("work inventory", () => {
       calls.push(args[0]!);
       return real(cwd, args);
     });
-    // Two to resolve each checkout, then two to read it.
+    // Two to resolve each checkout, then three to read it: its tip, its files and its branches.
     expect(calls.filter((command) => command === "grep")).toHaveLength(3);
-    expect(calls.filter((command) => command === "for-each-ref")).toHaveLength(3);
+    expect(calls.filter((command) => command === "for-each-ref")).toHaveLength(6);
     const before = fingerprint(fixture.base);
     const io = liveIo(fixture, fixture.root);
     expect(await main(io, ["--format=json", "work", "list", "--state", "closed"])).toBe(EXIT_OK);

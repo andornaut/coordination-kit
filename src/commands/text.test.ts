@@ -297,7 +297,7 @@ describe("text output", () => {
       owner: "sample",
       schema: 2 as const,
       sync: { code: "work-remote-unreachable", status: "pending" as const },
-      workFile: { path: "docs/work/s-0001.md", status: "done" },
+      workFile: { branch: "main", path: "docs/work/s-0001.md", status: "done" },
     };
     // What init skipped is a warning on stderr; stdout lists what it did.
     expect(

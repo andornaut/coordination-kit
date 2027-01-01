@@ -54,6 +54,8 @@ export interface ProjectEntry extends ProjectRoles {
   readonly instructionsRoot?: string;
   /** Whether each work item needs a plan that the user approved. */
   readonly plan?: Requirement;
+  /** Whether each work item reaches the default branch through a pull request. */
+  readonly pr?: Requirement;
   /** How to review, with defaults in the user's configuration, and whether each work item needs it. */
   readonly review?: ReviewSettings & Requirement;
   /** Whether `work sync` may share the project's work on its journal branch; default false. */
@@ -162,6 +164,7 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
       "name",
       "short",
       "plan",
+      "pr",
       "review",
       "roles",
       "defaultRole",
@@ -197,6 +200,8 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
     value.plan === undefined
       ? {}
       : { plan: checkRequirement(issues, `${at}/plan`, [], value.plan) };
+  const pr =
+    value.pr === undefined ? {} : { pr: checkRequirement(issues, `${at}/pr`, [], value.pr) };
   const review =
     value.review === undefined
       ? {}
@@ -214,6 +219,7 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
     name: (value.name as string | undefined) ?? id,
     path: value.path as string,
     ...plan,
+    ...pr,
     ...review,
     roles,
     short: (value.short as string | undefined) ?? id,

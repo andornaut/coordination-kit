@@ -80,6 +80,7 @@ interface WorkFileOptions {
   /** The field `plan`, and the text of a Plan section. */
   readonly plan?: string;
   readonly planText?: string;
+  readonly pr?: string;
   readonly review?: string;
 }
 
@@ -100,6 +101,7 @@ export function workFile(
     `status: ${status}`,
     `approved: ${options.approved ?? "user, 2026-11-01"}`,
     ...(options.plan === undefined ? [] : [`plan: ${options.plan}`]),
+    ...(options.pr === undefined ? [] : [`pr: ${options.pr}`]),
     ...(options.review === undefined ? [] : [`review: ${options.review}`]),
     ...(options.role === undefined ? [] : [`role: ${options.role}`]),
     ...(options.related === undefined ? [] : [`related: [${options.related.join(", ")}]`]),

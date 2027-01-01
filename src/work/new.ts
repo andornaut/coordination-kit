@@ -9,16 +9,12 @@ import { refTip } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
 import { withStore } from "../store/context.ts";
-import { ReasonedStoreError } from "../store/types.ts";
+import { ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { readWorkRecords, workText } from "../store/work-records/work.ts";
 import { readWorkFiles } from "../workfiles/files.ts";
-import {
-  committedCovers,
-  committedWorkFiles,
-  indexInvalid,
-  readMainWorkFile,
-} from "./committed.ts";
+import { committedCovers, indexInvalid } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import { itemWorkFiles, readWorkFile } from "./itemFiles.ts";
 import { projectRequires } from "./needs.ts";
 import { defaultBranchRef, type Project, projectCheckout } from "./projects.ts";
 import { reviewerOf } from "./reviewer.ts";
@@ -77,8 +73,8 @@ function nextId(short: string, known: Iterable<string>, others: ReadonlySet<stri
 
 /**
  * `work new`: write `docs/work/<id>.md` under the project's path without committing it. Without an
- * `id`, it takes the next free one. An ID with
- * a work file on the default branch or in the worktree is `work-file-exists`; one the store records
+ * `id`, it takes the next free one. An ID with a work file that `readWorkFile` finds, or one in the
+ * worktree, is `work-file-exists`; one the store records
  * as work, the summaries on that branch cover or another project of the checkout has is
  * `work-exists`. Text that `check` rejects, such
  * as a UUID or `hostname`, is `text-not-public`. An item that needs a review is `config-invalid` when no
@@ -104,10 +100,13 @@ export async function workNew(
   }
   publicText(hostname, "--title", input.title);
   publicText(hostname, "--scope", input.scope);
-  if (given !== undefined && readMainWorkFile(context.git, project, given) !== null) {
+  const existing = given === undefined ? null : readWorkFile(context.git, project, given);
+  if (existing !== null) {
     throw new ReasonedStoreError(
       "work-file-exists",
-      "the item has a work file on the default branch",
+      existing.branch === project.branch
+        ? "the item has a work file on the default branch"
+        : reasonLine(`the item has a work file on branch ${existing.branch}`),
     );
   }
   const covered = committedCovers(context.git, project);
@@ -131,7 +130,7 @@ export async function workNew(
   // A new repository has no commit, so no work files on its default branch.
   const hasCommit = refTip(context.git, checkout, defaultBranchRef(project)) !== undefined;
   const known = (of: Project) => [
-    ...(hasCommit ? committedWorkFiles(context.git, of).keys() : []),
+    ...(hasCommit ? itemWorkFiles(context.git, of).keys() : []),
     ...[top, checkout]
       .flatMap((root) => readWorkFiles(join(root, of.within)))
       .map(({ stem }) => stem),

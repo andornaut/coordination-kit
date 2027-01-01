@@ -248,15 +248,17 @@ describe("checkWork", () => {
     );
   });
   it.each([
-    ["required", true],
-    ["passed", false],
-    ["[required]", false],
-  ])("checks review: %s", (review, valid) => {
+    ["review", "required", true],
+    ["review", "passed", false],
+    ["review", "[required]", false],
+    ["pr", "required", true],
+    ["pr", "42", false],
+  ])("checks %s: %s", (key, value, valid) => {
     const root = copy();
     edit(root, "docs/work/dk-0018.md", (text) =>
-      text.replace("status: approved\n", `status: approved\nreview: ${review}\n`),
+      text.replace("status: approved\n", `status: approved\n${key}: ${value}\n`),
     );
-    const finding = { code: "field-invalid", message: "review must be required" };
+    const finding = { code: "field-invalid", message: `${key} must be required` };
     expect(checkWork(NO_HOST, root).findings).toEqual(
       valid ? [] : [{ ...finding, path: "docs/work/dk-0018.md" }],
     );

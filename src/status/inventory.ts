@@ -1,14 +1,16 @@
-// Every configured project's work items: each work file on its project's default branch joined with
-// its store record, the inventory `work list` reads, with one work-file read per project and one
-// read of the store. Read-only; it reads Git history only for an open item whose needed review passed.
+// Every configured project's work items: each work file that `itemFiles.ts` finds joined with its store
+// record, the inventory `work list` reads, with two reads of work files per project, however many
+// branches it has, and one read of the store. Read-only; it reads Git history only for an open item
+// whose needed review passed.
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { GitError, type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { StoreError } from "../store/types.ts";
 import type { Author } from "../store/work-records/author.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
-import { committedWorkFiles, parseMainWorkFile, summarizedItems } from "../work/committed.ts";
+import { type CommittedWorkFile, parseWorkFile, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
+import { itemWorkFiles } from "../work/itemFiles.ts";
 import { planOf } from "../work/needs.ts";
 import { defaultBranchRef, listProjects, type Project, projectNamed } from "../work/projects.ts";
 import { type ReviewState, reviewState } from "../work/review.ts";
@@ -159,25 +161,47 @@ function listedReview(...args: Parameters<typeof reviewState>): ReviewState | nu
   }
 }
 
-/** One item per work file on the project's default branch, with its store record. */
+/**
+ * The work files of the project, by ID. One that is not valid refuses on the default branch, and is left
+ * out on an item's own, where it must not hide the others.
+ */
+function parsedFiles(git: GitRunner, project: Project) {
+  return [...itemWorkFiles(git, project)]
+    .sort(([left], [right]) => (left < right ? -1 : 1))
+    .flatMap(([id, { branch, text }]): { file: CommittedWorkFile; id: string }[] => {
+      try {
+        return [{ file: parseWorkFile(project, id, text, branch), id }];
+      } catch (error) {
+        if (branch === project.branch) {
+          throw error;
+        }
+        return [];
+      }
+    });
+}
+
+/** One item per work file of the project, with its store record. */
 function projectItems(
   git: GitRunner,
   layout: Layout,
   project: Project,
   storeWork: StoreWorkSnapshot,
 ): InventoryItem[] {
-  const works = [...committedWorkFiles(git, project)]
-    .sort(([left], [right]) => (left < right ? -1 : 1))
-    .map(([stem, body]) => ({ file: parseMainWorkFile(project, stem, body), id: stem }));
+  const works = parsedFiles(git, project);
   const supersededBy = new Set<string>();
-  // A proposed file supersedes once a take started its item: the take approves it.
+  // A proposed file supersedes once a take started its item: the take approves it. One on the item's
+  // own branch does not before the merge.
   const started = (id: string) => storeWork.records.get(`${project.id}\n${id}`)?.startedAt != null;
   for (const {
-    file: { fields },
+    file: { branch, fields },
     id,
   } of works) {
     const status = text(fields.status) ?? "proposed";
-    if (status !== "cancelled" && (status !== "proposed" || started(id))) {
+    if (
+      branch === project.branch &&
+      status !== "cancelled" &&
+      (status !== "proposed" || started(id))
+    ) {
       for (const id of fieldIds(fields.supersedes)) {
         supersededBy.add(id);
       }
@@ -188,7 +212,7 @@ function projectItems(
     const record = storeWork.records.get(`${project.id}\n${id}`) ?? null;
     const item = inventoryItem(project.id, id, record, {
       owner: workOwner(project, fields),
-      status: text(fields.status),
+      status: file.status,
       superseded: supersededBy.has(id),
       title: text(fields.title),
     });

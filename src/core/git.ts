@@ -150,29 +150,19 @@ export function blobAt(
 }
 
 /**
- * The text of every file under `directory` on `ref`, by repository-relative path, from one
- * `git grep` over the tree. Empty files and binary files are absent; so is everything when the
- * directory holds no text.
+ * The text of every file below `paths` on each of `refs`, by `ref:path` with the repository-relative
+ * path, from one `git grep` over the trees. Empty files and binary files are absent; so is everything
+ * when the paths hold no text.
  */
-export function readFilesAt(
+export function grepFiles(
   git: GitRunner,
   repository: string,
-  ref: string,
-  directory: string,
+  refs: readonly string[],
+  paths: readonly string[],
 ): Map<string, string> {
   let output: string;
   try {
-    output = git(repository, [
-      "grep",
-      "-z",
-      "-I",
-      "--no-color",
-      "-e",
-      "",
-      ref,
-      "--",
-      `${directory}/`,
-    ]);
+    output = git(repository, ["grep", "-z", "-I", "--no-color", "-e", "", ...refs, "--", ...paths]);
   } catch (error) {
     // Exit 1: nothing matched.
     if (error instanceof GitError && error.status === 1) {
@@ -181,16 +171,30 @@ export function readFilesAt(
     throw error;
   }
   const lines = new Map<string, string[]>();
-  const prefix = `${ref}:`;
   for (const line of output.split("\n")) {
     const end = line.indexOf("\0");
-    if (end < 0 || !line.startsWith(prefix)) {
+    if (end < 0) {
       continue;
     }
-    const path = line.slice(prefix.length, end);
+    const path = line.slice(0, end);
     const text = lines.get(path) ?? [];
     text.push(line.slice(end + 1));
     lines.set(path, text);
   }
   return new Map([...lines].map(([path, text]) => [path, `${text.join("\n")}\n`]));
+}
+
+/** The files that `grepFiles` finds under `directory` on `ref`, by path. */
+export function readFilesAt(
+  git: GitRunner,
+  repository: string,
+  ref: string,
+  directory: string,
+): Map<string, string> {
+  return new Map(
+    [...grepFiles(git, repository, [ref], [`${directory}/`])].map(([name, text]) => [
+      name.slice(ref.length + 1),
+      text,
+    ]),
+  );
 }

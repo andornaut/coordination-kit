@@ -53,16 +53,16 @@ import { OPEN_STATUSES, type PlanState, planState } from "../workfiles/files.ts"
 import { workOwner } from "../workfiles/owner.ts";
 import {
   committedCovers,
+  type CommittedWorkFile,
   doneCommit,
   indexInvalid,
   isOpen,
   mainSuccessors,
-  type MainWorkFile,
-  readMainWorkFile,
   requirePushed,
 } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { failureReason } from "./failure.ts";
+import { readWorkFile } from "./itemFiles.ts";
 import { type Pulled, pullJournal } from "./journalSync.ts";
 import { needs, planOf } from "./needs.ts";
 import { startWarning, type TakeWarning, UNCHECKED } from "./otherStart.ts";
@@ -87,7 +87,7 @@ export function openWorkTarget(
 ): { owner: string; ref: WorkRef } {
   const project = projectNamed(listProjects(git, layout), ref.repository);
   projectCheckout(project);
-  const file = readMainWorkFile(git, project, ref.id);
+  const file = readWorkFile(git, project, ref.id);
   if (file === null || !isOpen(file.status)) {
     throw new StoreError("work-not-open");
   }
@@ -101,14 +101,14 @@ export function openWorkTarget(
 interface Target {
   readonly registry: Registry;
   readonly project: Project;
-  readonly file: MainWorkFile;
+  readonly file: CommittedWorkFile;
   readonly ref: WorkRef;
   readonly owner: string;
 }
 
 /**
- * `work-file-missing`: the item has no work file committed on the project's default branch. A file
- * that is only in a working tree or on another branch does not count. The reason says when
+ * `work-file-missing`: the item has no work file that `readWorkFile` finds. A file that is only in a
+ * working tree, or on a branch without asking for a pull request, does not count. The reason says when
  * the summaries on that branch cover the item.
  */
 function workFileMissing(git: GitRunner, project: Project, id: string): ReasonedStoreError {
@@ -132,7 +132,7 @@ function target(context: WorkContext, item: ItemRef): Target {
   const registered = registry(context);
   projectCheckout(item.project);
   const ref = checkRef({ id: item.id, repository: item.project.id });
-  const file = readMainWorkFile(context.git, item.project, item.id);
+  const file = readWorkFile(context.git, item.project, item.id);
   if (file === null) {
     throw workFileMissing(context.git, item.project, item.id);
   }
@@ -182,7 +182,7 @@ interface WorkOutput {
   readonly project: string;
   readonly id: string;
   readonly owner: string;
-  readonly workFile: { readonly path: string; readonly status: string | null };
+  readonly workFile: Pick<CommittedWorkFile, "branch" | "path" | "status">;
   readonly duplicate: boolean;
   readonly record: RecordView;
   /** The message the change sent: to a role, or to one session of it. */
@@ -210,6 +210,9 @@ function itemName(at: { readonly project: Project; readonly ref: WorkRef }): str
   return `${at.project.id}:${at.ref.id}`;
 }
 
+/** What outputs say of a work file: where it counts, and its status there. */
+const shownFile = ({ branch, path, status }: CommittedWorkFile) => ({ branch, path, status });
+
 function output(at: Target, written: WorkWrite, next: string | null = null): WorkOutput {
   return {
     duplicate: written.duplicate,
@@ -219,7 +222,7 @@ function output(at: Target, written: WorkWrite, next: string | null = null): Wor
     project: at.project.id,
     record: recordView(written.record),
     schema: 2,
-    workFile: { path: at.file.path, status: at.file.status },
+    workFile: shownFile(at.file),
   };
 }
 
@@ -251,13 +254,13 @@ const planQuestion = (item: string): string =>
   `question open --work ${item} --title 'Approve the plan of ${item}?'`;
 
 /**
- * What the agent does before it builds `item`, whose plan is at `path`; nothing when no plan is needed or it
+ * What the agent does before it builds `item`, whose plan is in `file`; nothing when no plan is needed or it
  * is approved. `kit` turns a command of the kit into one that the agent can run as it stands.
  */
 export function planSteps(
   plan: PlanState | null,
   item: string,
-  path: string,
+  { branch, path }: Pick<CommittedWorkFile, "branch" | "path">,
   kit: (args: string) => string = (args) => args,
 ): string[] {
   if (plan === null || plan === "approved") {
@@ -267,18 +270,18 @@ export function planSteps(
     ...(plan === "missing"
       ? [
           "Write the approach, what will change, the rejected alternatives and the risks in the section " +
-            `\`## Plan\` of ${path}, after Scope. Commit only that file, on the default branch.`,
+            `\`## Plan\` of ${path}, after Scope. Commit only that file, on branch ${branch}.`,
         ]
       : []),
     `${plan === "missing" ? "Run" : "Unless you asked already, run"} \`${kit(planQuestion(item))}\`. ` +
       "Ask the user and wait for the answer. " +
       "If they want changes, change the plan and ask again.",
     `Once they approve it, set \`plan: approved (user, YYYY-MM-DD)\` in the front matter of ${path}, ` +
-      `commit that on the default branch and run \`${kit(`work take ${item}`)}\` again, which prints the next command.`,
+      `commit that on branch ${branch} and run \`${kit(`work take ${item}`)}\` again, which prints the next command.`,
   ];
 }
 
-/** Refuse an item whose plan is not approved on the default branch. */
+/** Refuse an item whose plan is not approved on the branch where its work file counts. */
 function requirePlan(context: WorkContext, at: Target, record: WorkRecord | null): void {
   if (!planWaits(context, at, record)) {
     return;
@@ -288,7 +291,7 @@ function requirePlan(context: WorkContext, at: Target, record: WorkRecord | null
     "work-plan-unapproved",
     reasonLine(
       `${first}ask the user with question open --work ${itemName(at)} --title TEXT, then set ` +
-        `plan: approved (user, YYYY-MM-DD) in ${at.file.path} on branch ${at.project.branch}`,
+        `plan: approved (user, YYYY-MM-DD) in ${at.file.path} on branch ${at.file.branch}`,
     ),
   );
 }
@@ -487,7 +490,7 @@ function startBody(context: WorkContext, at: Target, id: string, record: WorkRec
   const next = nextStep(context, at, record);
   const kit = (args: string) => command(context.entry, context.layout.root, args);
   const item = itemName(at);
-  const plan = planSteps(planOf(context.layout, at, record), item, at.file.path, kit);
+  const plan = planSteps(planOf(context.layout, at, record), item, at.file, kit);
   const review = reviewNeed(reviewOf(context, at, record));
   const build = `Run \`${next.startsWith("work ") ? kit(next) : next}\`${
     next.startsWith("work ") ? " once the work is done" : ""
@@ -528,7 +531,8 @@ function nextStep(context: WorkContext, at: Target, record: WorkRecord): string 
     return afterWork(context, at, record);
   }
   const git = `git -C ${shellWord(at.project.checkout!)} worktree`;
-  if (branch === null) {
+  // For a branch of the remote alone, Git makes the local one that follows it.
+  if (branch === null && at.file.branch === at.project.branch) {
     return `${git} add -b ${id} .worktrees/${id} ${shellWord(at.project.branch)}`;
   }
   // Git refuses to add a worktree for a branch while it lists one whose folder is gone.
@@ -600,7 +604,7 @@ async function recordTake(context: WorkContext, item: ItemRef, input: TakeInput)
   let parent: { id: string; project: Project } | null = null;
   if (input.parent !== undefined) {
     parent = resolveItem(context.git, context.projects, context.cwd, input.parent);
-    if (readMainWorkFile(context.git, parent.project, parent.id) === null) {
+    if (readWorkFile(context.git, parent.project, parent.id) === null) {
       throw new StoreError("parent-missing");
     }
   }
@@ -800,10 +804,10 @@ function requireReview(
  */
 function openParentOwner(context: WorkContext, store: Store, parent: WorkRef): string | null {
   let project: Project;
-  let file: MainWorkFile | null;
+  let file: CommittedWorkFile | null;
   try {
     project = projectNamed(context.projects, parent.repository);
-    file = project.reason === null ? readMainWorkFile(context.git, project, parent.id) : null;
+    file = project.reason === null ? readWorkFile(context.git, project, parent.id) : null;
   } catch (error) {
     if (error instanceof StoreError) {
       return null;
@@ -893,7 +897,7 @@ export async function workClose(
         owner: at.owner,
         project: at.project.id,
         schema: 2,
-        workFile: { path: at.file.path, status: at.file.status },
+        workFile: shownFile(at.file),
       };
     }
   }
@@ -901,7 +905,7 @@ export async function workClose(
   const author = authorAt(context, at);
   const closed = withWorkWrite(context, (store) => {
     // A review or a commit may have come in during the CI wait.
-    const file = readMainWorkFile(context.git, at.project, at.ref.id);
+    const file = readWorkFile(context.git, at.project, at.ref.id);
     if (
       file?.status !== status ||
       planOf(context.layout, { ...at, file }, null) !== planOf(context.layout, at, null) ||
@@ -947,12 +951,8 @@ interface ShowOutput {
   readonly id: string;
   /** Null for a store record without a work file that records no owner. */
   readonly owner: string | null;
-  /** Null for a store record whose work file is no longer on the default branch. */
-  readonly workFile: {
-    readonly path: string;
-    readonly status: string | null;
-    readonly title: string | null;
-  } | null;
+  /** Null for a store record without a work file. */
+  readonly workFile: Pick<CommittedWorkFile, "branch" | "path" | "status" | "title"> | null;
   /** Null when the store has no record of the item. */
   readonly record: RecordView | null;
 }
@@ -994,10 +994,7 @@ export async function workShow(context: WorkContext, item: ItemRef) {
         project: item.project.id,
         record: record === null ? null : recordView(record),
         schema: 2 as const,
-        workFile:
-          at === undefined
-            ? null
-            : { path: at.file.path, status: at.file.status, title: at.file.title },
+        workFile: at === undefined ? null : { ...shownFile(at.file), title: at.file.title },
       };
       return { record, shown };
     },

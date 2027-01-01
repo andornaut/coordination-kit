@@ -17,6 +17,7 @@ import { workOwner } from "../workfiles/owner.ts";
 import { readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { errorText } from "./failure.ts";
+import { branchWorkFiles, readWorkFile } from "./itemFiles.ts";
 import {
   appendEntries,
   entryKey,
@@ -101,16 +102,19 @@ function storeItems(run: Run): Journal {
 }
 
 /**
- * Whether item `id` has a work file on the project's default branch. A work item exists only while
+ * Whether item `id` has a work file where `readWorkFile` finds one. A work item exists only while
  * it does; an unreadable file counts as present, so sync reports it.
  */
 function hasWorkFile(context: WorkContext, project: Project): (id: string) => boolean {
   const known = new Map<string, boolean>();
+  let own: ReadonlyMap<string, string> | undefined;
   return (id) => {
     if (!known.has(id)) {
       let present: boolean;
       try {
-        present = readMainWorkFile(context.git, project, id) !== null;
+        present =
+          readMainWorkFile(context.git, project, id) !== null ||
+          (own ??= branchWorkFiles(context.git, project, () => false)).has(id);
       } catch (error) {
         if (!(error instanceof StoreError && error.code === "work-file-invalid")) {
           throw error;
@@ -153,8 +157,8 @@ interface Invalid {
 }
 
 /**
- * Whether a journal item may merge: it must match its work file on the default branch in owner and
- * status. A file that breaks `check`'s field rules is recorded in `invalid`.
+ * Whether a journal item may merge: it must match its work file in owner and status. A file that breaks
+ * `check`'s field rules is recorded in `invalid`.
  */
 function matchesWorkFile(
   context: WorkContext,
@@ -164,7 +168,7 @@ function matchesWorkFile(
 ): boolean {
   let file;
   try {
-    file = readMainWorkFile(context.git, project, item.id);
+    file = readWorkFile(context.git, project, item.id);
   } catch (error) {
     // An unreadable work file matches no journal item: it reconciles as a conflict.
     if (error instanceof StoreError && error.code === "work-file-invalid") {
@@ -201,7 +205,7 @@ function matchesWorkFile(
     return false;
   };
   if (!owner || !item.entries.every((e) => !e.data.owner || e.data.owner === owner)) {
-    return mismatch("the journal's owner differs from the work file's owner on the default branch");
+    return mismatch("the journal's owner differs from the work file's owner");
   }
   const matches = disposition
     ? file.status === disposition ||
