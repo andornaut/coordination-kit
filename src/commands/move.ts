@@ -579,7 +579,7 @@ export async function moveProjects(
   if (sourceRoot === targetRoot) {
     throw new StoreError("move-same-workspace");
   }
-  // As `project add`: the operator or a session of the receiving workspace's coordinator.
+  // The operator or a session of the receiving workspace's coordinator.
   const actor = callerIn(writtenRegistry(target), context.env);
   rootCaller(target, actor);
   return withStore(from, (store) =>

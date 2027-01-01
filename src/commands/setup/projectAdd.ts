@@ -1,7 +1,7 @@
 // `project add PATH...`: add the project of each checkout to this root. It writes the files of the
 // new projects first and coordination-kit.json last, so a rerun finishes an interrupted add. The
-// operator or a session of the coordinator may add. With `--move` it brings over the projects
-// that another workspace has; see move.ts.
+// operator or any session of the workspace may add. With `--move`, for the operator or a session of
+// the coordinator, it brings over the projects that another workspace has; see move.ts.
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -116,7 +116,8 @@ function addProjects(
   const { cwd, env, layout } = context;
   const git = systemGit(env);
   const root = realpathSync(layout.root);
-  rootCaller(layout, callerIn(writtenRegistry(layout), env));
+  // The operator or any registered session; it refuses another.
+  callerIn(writtenRegistry(layout), env);
   const directories = [...new Set(paths.map((path) => projectCheckout(git, resolve(cwd, path))))];
   if (directories.length > 1 && Object.keys(values).length > 0) {
     throw new Usage("--project, --role, --name and --short need a single PATH");
@@ -204,6 +205,8 @@ async function bringProjects(
       "a project moves with its ID, names and roles: omit --project, --role, --name and --short",
     );
   }
+  // Also when no PATH is in another workspace, so that nothing moves.
+  rootCaller(layout, callerIn(writtenRegistry(layout), env));
   const git = systemGit(env);
   const root = realpathSync(layout.root);
   assertIgnored(git, root, false);

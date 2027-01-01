@@ -105,8 +105,9 @@ it("init and project add refuse unknown ownership without creating or replacing 
 it("has the configured coordinator administer a workspace whose folder is no project", async () => {
   const base = realpathSync(scratchDirectory("ck-coordinator-"));
   const root = join(base, "root");
-  const [shop, kit, extra] = ["shop", "kit", "extra"].map((name) => join(base, name));
-  [root, shop!, kit!, extra!].forEach(repository);
+  const names = ["shop", "kit", "extra", "more", "last"];
+  const [shop, kit, extra, more, last] = names.map((name) => join(base, name));
+  [root, shop!, kit!, extra!, more!, last!].forEach(repository);
   const as =
     (session?: string) =>
     (...argv: string[]) =>
@@ -138,13 +139,19 @@ it("has the configured coordinator administer a workspace whose folder is no pro
   await ok(review("session", "join", "shop/review"));
   await ok(other("session", "join", "kit"));
 
-  expect(await other("project", "add", extra!)).toMatchObject({
+  // Nothing is in another workspace here, and --move is still the coordinator's.
+  expect(await other("project", "add", extra!, "--move")).toMatchObject({
     code: EXIT_REFUSED,
     err: '{"error":"caller-unauthorized","reason":"run as the operator or a session of shop"}\n',
   });
-  await ok(review("project", "add", extra!));
+  await ok(review("project", "add", extra!, "--move"));
+  // Any session adds a project, also one of a one-off task.
+  await ok(other("project", "add", more!));
+  const conversation = "00000000-0000-4000-8000-000000000004";
+  registerSessions(loadLayout(root), [{ address: "kit/task-1", conversation, harness: "claude" }]);
+  await ok(as(conversation)("project", "add", last!));
   const layout = loadLayout(root);
-  expect(Object.keys(layout.config.projects)).toEqual(["shop", "kit", "extra"]);
+  expect(Object.keys(layout.config.projects)).toEqual(["shop", "kit", "extra", "more", "last"]);
 
   // A folder in place of the wake file fails each wake.
   await runningClient(layout, "kit");

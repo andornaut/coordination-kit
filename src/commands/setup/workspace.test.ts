@@ -348,13 +348,12 @@ it("refuses a project before it writes anything", async () => {
   expect(read("coordination-kit.json")).toBe(before);
   expect(readdirSync(join(dir, "ada"))).toEqual([".git", "inner"]);
 
-  // Only the operator and the root's own project add projects.
+  // A session of any project adds projects, and one that is not registered does not.
   expect((await add("ada")).code).toBe(EXIT_OK);
   const session = { CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000001" };
+  expect((await cli(session, "project", "add", "other")).refusal?.error).toBe("caller-unbound");
   await cli(session, "session", "join", "ada");
-  expect((await cli(session, "project", "add", "other")).refusal?.error).toBe(
-    "caller-unauthorized",
-  );
+  expect((await cli(session, "project", "add", "other")).code).toBe(EXIT_OK);
 });
 
 it("leaves a project that it has as it is, and adds the others", async () => {

@@ -540,7 +540,8 @@ coordination-kit project add --move --from PATH
 Adds the repository at each PATH, the top of a primary Git checkout, to the workspace. The options are those of
 [`init`](#init) and take a single PATH. It adds the project to `coordination-kit.json` and creates in its checkout
 what `init` creates in the root's, with the [workspace link](configuration.md#one-workspace-per-project) to the workspace.
-Only the operator or a session of the [coordinator](configuration.md#coordinator) may run it. It works while sessions run, and commits nothing.
+The operator and any registered session of the workspace may run it, also a [one-off session](#one-off-tasks). Any other session is
+`caller-unbound`. It works while sessions run, and commits nothing.
 
 One that is here already changes nothing, and options that differ from its settings are
 `init-config-conflict`. The JSON is
@@ -559,7 +560,8 @@ agent that you opened yourself, and `moved` is null without `--move`.
 #### Projects of another workspace
 
 `--move` brings the projects at each PATH over from their workspace, and with `--from PATH`, instead of the
-PATHs, every project of the workspace there. Stop the sessions of the projects first. The options that name a project
+PATHs, every project of the workspace there. Only the operator or a session of the
+[coordinator](configuration.md#coordinator) of the receiving workspace may do this (`caller-unauthorized`). Stop the sessions of the projects first. The options that name a project
 do not go with it.
 
 Moved are the project's entry in the configuration, its sessions, pending questions, open messages and started

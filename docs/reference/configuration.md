@@ -146,7 +146,7 @@ then starts with neither a letter nor a digit, it is `workspace`.
 
 ### Coordinator
 
-The coordinator is the project whose sessions, like the operator, administer the workspace: they add and remove projects,
+The coordinator is the project whose sessions, like the operator, administer the workspace: they move projects here and remove them,
 remove roles, join and remove sessions of other roles and assign the work of every project. Its default role gets the
 [wake failure reports](#wake-failure-reports), and [status](commands.md#status) shows with it what waits for roles that are gone.
 

@@ -14,7 +14,8 @@ announces wakes, and `status` diagnoses sessions. A session's wake file is
 
 - Access to the workspace is sufficient authority for routine commands (ck-0162). A session may
   act on the messages, questions and work of its role, and the operator on any record (ck-0184). A session of a project may
-  also add roles to it and rename it and its roles, and one of the coordinator may manage projects and sessions and
+  also add roles to it and rename it and its roles. Any session of the workspace may add a project, and one of the
+  coordinator may also move projects here, remove projects, roles and other sessions, and
   assign work. `work new`, `session lead`, `wake pause` and the launch commands, such as `session stop`, check no owner.
 - A command that identifies its caller refuses one with the session variables of two harnesses as `caller-ambiguous`, except
   `msg send`. Only `msg send --from` names a sender. Commands that only read need no identity (ck-0184),
