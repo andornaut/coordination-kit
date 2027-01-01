@@ -222,6 +222,7 @@ describe("checkWork", () => {
     ["approved (user, 2026-12-31)", "```md\n## Plan\n\nAn example.\n```\n", "is empty"],
     ["approved (user, 2026-12-31)", "````md\n```\n## Plan\n\nX\n````\n", "is empty"],
     ["approved (user, 2026-12-31)", "~~~\n## X\n~~~\n\n## Plan\n\nReplace it.\n", null],
+    ["approved (user, 2026-12-31)", "## Plan\n\n<!--\n## X\n-->\n", "the Plan section is empty"],
     ["approved (user, 2026-02-30)", "## Plan\n\nReplace it.\n", "plan must be required or"],
     ["approved", "## Plan\n\nReplace it.\n", "plan must be required or"],
     ["approved (ada/tech, 2026-12-31)", "## Plan\n\nReplace it.\n", "plan must be required or"],

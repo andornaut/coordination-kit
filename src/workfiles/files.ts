@@ -173,7 +173,8 @@ const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
 function hasPlan(text: string): boolean {
   let fence = "";
   let inSection = false;
-  const lines = text.split("\n").filter((line) => {
+  const uncommented = text.replaceAll(/<!--.*?-->/gsu, "");
+  const lines = uncommented.split("\n").filter((line) => {
     const mark = FENCE.exec(line)?.[1];
     if (mark !== undefined && fence === "") {
       fence = mark;
@@ -185,12 +186,7 @@ function hasPlan(text: string): boolean {
     }
     return inSection;
   });
-  return (
-    lines
-      .join("\n")
-      .replaceAll(/<!--.*?-->/gsu, "")
-      .trim() !== ""
-  );
+  return lines.join("\n").trim() !== "";
 }
 
 /** Where the plan of an item stands: not written, written and not approved, or approved. */
