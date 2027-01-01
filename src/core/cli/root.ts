@@ -3,30 +3,11 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { isRecorded } from "../configuration/findWorkspace.ts";
+import { CheckoutAmbiguous, isRecorded, workspacesOf } from "../configuration/findWorkspace.ts";
 import { CONFIG_FILE_NAME, STATE_DIR_NAME } from "../configuration/layout.ts";
-import { foreignPart, foreignPath } from "../configuration/owner.ts";
-import {
-  linkedWorkspace,
-  linkFile,
-  repositoryTop,
-  workspaceOf,
-} from "../configuration/workspaceLink.ts";
+import { foreignPart } from "../configuration/owner.ts";
 import { realpathIfExists } from "../files/durable.ts";
-import { systemGit } from "../git.ts";
-
-/** The nearest folder at or above `path` that holds a `.git` entry, when that entry is a file. */
-function linkedTop(path: string): string | null {
-  for (let folder = resolve(path); ; folder = dirname(folder)) {
-    const entry = lstatSync(join(folder, ".git"), { throwIfNoEntry: false });
-    if (entry !== undefined) {
-      return entry.isFile() ? folder : null;
-    }
-    if (folder === dirname(folder)) {
-      return null;
-    }
-  }
-}
+import { repositoryTop, systemGit } from "../git.ts";
 
 /**
  * The root at the folder `path`: when `path` is in a linked worktree, the same folder of the
@@ -35,8 +16,8 @@ function linkedTop(path: string): string | null {
  * moved would read as a second, empty store.
  */
 export function rootAt(env: NodeJS.ProcessEnv, path: string): string {
-  const top = linkedTop(path);
-  if (top === null) {
+  const top = repositoryTop(path);
+  if (top === null || !lstatSync(join(top, ".git")).isFile()) {
     return path;
   }
   let output;
@@ -60,7 +41,7 @@ export function rootAt(env: NodeJS.ProcessEnv, path: string): string {
     : path;
 }
 
-/** A workspace, or the link to one, that another user could have put above the working directory. */
+/** A workspace that another user could have put above the working directory. */
 export class WorkspaceForeign extends Error {
   constructor(path: string) {
     super(`${path} belongs to another user; name the workspace with --workspace to use it`);
@@ -77,28 +58,17 @@ function refuseForeign(path: string | null): void {
 
 const present = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
-/** The workspace of the checkout `folder`, or null. That of another user is refused before it is read. */
-function ownWorkspace(folder: string): string | null {
-  const configured = present(join(folder, CONFIG_FILE_NAME));
-  const root = configured ? folder : linkedWorkspace(folder);
-  if (root !== null) {
-    refuseForeign(foreignPart(root));
-  }
-  return configured ? folder : workspaceOf(folder);
-}
-
-/** The workspace at `folder` itself, or the one that its link names; null without either. */
+/** The workspace at `folder` itself, or the one that has the Git checkout there; null without either. */
 function workspaceAt(folder: string): string | null {
-  const configured = present(join(folder, CONFIG_FILE_NAME));
-  if (!configured) {
-    // Another user's state folder may be private, so its owner comes before what it holds.
-    refuseForeign(foreignPath(join(folder, STATE_DIR_NAME)));
-    if (!present(linkFile(folder))) {
-      return null;
-    }
+  if (present(join(folder, CONFIG_FILE_NAME))) {
+    refuseForeign(foreignPart(folder));
+    return folder;
   }
-  refuseForeign(foreignPath(folder, STATE_DIR_NAME, relative(folder, linkFile(folder))));
-  return ownWorkspace(folder);
+  const roots = present(join(folder, ".git")) ? workspacesOf(folder) : [];
+  if (roots.length > 1) {
+    throw new CheckoutAmbiguous(folder, roots);
+  }
+  return roots[0] ?? null;
 }
 
 /** Where a command runs. */
@@ -115,8 +85,8 @@ export interface Place {
 
 /**
  * The current workspace: `given` by `--workspace`, then a nonempty COORDINATION_KIT_WORKSPACE, then
- * the nearest folder at or above the working directory that is a workspace or has the link of a project's
- * checkout to one. One above the working directory counts only when the user has used it or it is the
+ * the nearest folder at or above the working directory that is a workspace or the checkout of a project
+ * of a recorded one. One above the working directory counts only when the user has used it or it is the
  * top of the Git checkout that holds the working directory, so that a shared parent such as /tmp
  * supplies no code.
  */
@@ -152,10 +122,9 @@ export function currentWorkspace(
   }
 }
 
-/** The root whose installed copy runs `init` for `path`: `path`, or the workspace that its link names. */
+/** The root whose installed copy runs `init` for `path`. */
 export function initRoot(env: NodeJS.ProcessEnv, path: string): string {
-  const folder = rootAt(env, path);
-  const root = (realpathIfExists(folder) === null ? null : ownWorkspace(folder)) ?? folder;
+  const root = rootAt(env, path);
   refuseForeign(foreignPart(root));
   return root;
 }

@@ -39,7 +39,7 @@ workspace                          the folder with coordination-kit.json
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `coordination-kit.json`, role instructions, work files and their decisions            | Tracked in Git                                                            | They are the lasting record of what was decided, where a later agent can read the project's history |
 | Messages, wakes, questions, sessions, the registry, work transitions and launch files | The ignored `.coordination-kit/` directory of the root's primary checkout | Each clone keeps its own session state, messages and work history                                   |
-| Which workspace a project outside the root's checkout belongs to                      | The ignored `.coordination-kit/workspace.json` of that checkout           | Commands find the root from inside the project, and a public repository does not name the others    |
+| Which workspace a project outside the root's checkout belongs to                      | The `projects` of the workspace's `coordination-kit.json`                 | One place says it, and a public repository does not name the others                                 |
 
 A project that sets `workSync` also shares its work records with its other clones on a
 [journal branch](../reference/work-files.md#journal-branch). See

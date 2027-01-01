@@ -6,8 +6,8 @@ import { join, resolve } from "node:path";
 
 import { ELSEWHERE, RESERVED_ADDRESSES, splitAddress } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
-import { repositoryTop } from "../core/configuration/workspaceLink.ts";
 import { readJsonIfExists } from "../core/files/durable.ts";
+import { repositoryTop } from "../core/git.ts";
 import type { SessionRecord } from "../registry/schema.ts";
 import type { Store } from "./db.ts";
 import { messageRows } from "./messages/messages.ts";

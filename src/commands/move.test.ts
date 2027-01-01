@@ -6,7 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { OPERATOR } from "../core/address.ts";
 import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
-import { rememberWorkspace, workspaceRoots } from "../core/configuration/findWorkspace.ts";
+import {
+  rememberWorkspace,
+  workspaceRoots,
+  workspacesOf,
+} from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
   coordinatorConfig,
@@ -271,8 +275,6 @@ describe("moving projects", () => {
     });
     expect(Object.keys(config(old).projects)).toEqual(["art-kit", "game-coordinator"]);
     expect(names(old)).toEqual(["game-coordinator"]);
-    const link = readFileSync(join(game, ".coordination-kit", "workspace.json"), "utf8");
-    expect(JSON.parse(link)).toEqual({ root: "../hub", schema: 1 });
     withStore(loadLayout(hub), (store) => {
       expect(store.index.get("messages", [ids.unread])).toMatchObject({ created_at: sentAt });
     });
@@ -520,16 +522,14 @@ describe("moving projects refusals", () => {
 
 describe("project add --move", () => {
   const add = (root: string, ...argv: string[]) => at(root)("project", "add", ...argv);
-  const link = (checkout: string) =>
-    JSON.parse(readFileSync(join(checkout, ".coordination-kit", "workspace.json"), "utf8"));
 
-  it("brings over the project of a checkout and links it to its new workspace", async () => {
+  it("brings over the project of a checkout, which then is in its new workspace", async () => {
     const { base, game, hub, old } = workspaces();
     const ids = await openItems(old);
     const fresh = join(base, "fresh");
     repository(fresh);
     await ok(at(old)("init"));
-    expect(link(game)).toEqual({ root: "../old", schema: 1 });
+    expect(workspacesOf(game)).toEqual([old]);
     const added = await ok(add(hub, game, fresh, "--move"));
     expect(added).toMatchObject({
       projects: [
@@ -538,7 +538,7 @@ describe("project add --move", () => {
       ],
       moved: { projects: [{ project: GAME, path: game }], from: old, workspace: hub },
     });
-    expect(link(game)).toEqual({ root: "../hub", schema: 1 });
+    expect(workspacesOf(game)).toEqual([hub]);
     await expectMoved(old, hub, ids);
     expect(await ok(add(hub, game, "--move"))).toMatchObject({ duplicate: true, moved: null });
   });
@@ -550,12 +550,12 @@ describe("project add --move", () => {
     expect(text.code, text.err).toBe(EXIT_OK);
     expect(text.out).toContain(`Moved ${GAME}, art-kit, game-coordinator from ${old} to ${hub}\n`);
     expect(text.out).toContain("/old/.coordination-kit/moved msg history\n");
-    expect(link(old)).toEqual({ root: "../hub", schema: 1 });
+    expect(workspacesOf(old)).toEqual([hub]);
     const { problems } = (await at(hub)("check")).json as { problems: { code: string }[] };
     expect(problems.map(({ code }) => code)).not.toContain("project-root-conflict");
   });
 
-  it.each(["source journal", "target journal", "links", "source configuration"])(
+  it.each(["source journal", "target journal", "checkouts", "source configuration"])(
     "finishes a move interrupted after the %s when it runs again",
     async (step) => {
       const { game, hub, old } = workspaces();
@@ -569,7 +569,7 @@ describe("project add --move", () => {
       await expect(move(old, hub, [GAME], { wrote: stop })).rejects.toThrow("interrupted");
       expect(await ok(add(hub, game, "--move"))).toMatchObject({ moved: { resumed: true } });
       expect(existsSync(moveFile(loadLayout(old)))).toBe(false);
-      expect(link(game)).toEqual({ root: "../hub", schema: 1 });
+      expect(workspacesOf(game)).toEqual([hub]);
       await expectMoved(old, hub, ids);
     },
   );
@@ -594,7 +594,7 @@ describe("project add --move", () => {
     const separate = await add(hub, game, third, "--move");
     expect(separate.code).toBe(EXIT_USAGE);
     expect(separate.err).toContain(
-      "the PATHs are in different workspaces: move those of one at a time",
+      "the PATHs are in several workspaces: move those of one at a time",
     );
     expect(separate.err).not.toContain(game);
     expect(separate.err).not.toContain(third);
@@ -620,7 +620,7 @@ describe("moving projects interruptions", () => {
     "instruction files",
     "target configuration",
     "target registry",
-    "links",
+    "checkouts",
     "source registry",
     "source configuration",
   ])("finishes a move interrupted after the %s, with each item once", async (step) => {

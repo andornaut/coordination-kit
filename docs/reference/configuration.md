@@ -211,15 +211,13 @@ path of each file, or null.
 
 ### One workspace per project
 
-A project belongs to exactly one workspace. The checkout of a project outside the root's names its workspace in
-the private file `.coordination-kit/workspace.json`, `{"root", "schema": 1}`, with the root relative to the
-checkout, so commands work there [without `--workspace`](commands.md#root). `init` and `project add` write the file
-and add `/.coordination-kit/` to the checkout's `.git/info/exclude`. The link counts only while the workspace
-lists the checkout.
+A project belongs to exactly one workspace: the one whose `projects` has its path. That is how a command in the
+project's checkout, or in a linked worktree of it, finds the workspace [without `--workspace`](commands.md#root). It looks
+in the configuration of every workspace [known on this machine](commands.md#root), which is each one that a command
+succeeded in. In a fresh clone, run a command in the folder of the workspace first.
 
-[check](commands.md#check) reports a missing or wrong link as `link-invalid`, which `init` in the root
-repairs, one whose workspace cannot be read as `workspace-unknown`, and a checkout of two workspaces, or a
-project outside the root with a `coordination-kit.json` of its own, as `project-root-conflict`. To bring a project over
+A checkout that several known workspaces have is refused with `workspace-ambiguous`. [check](commands.md#check)
+reports it as `project-root-conflict`, and so a project outside the root with a `coordination-kit.json` of its own. To bring a project over
 from another workspace, use [`project add --move`](commands.md#projects-of-another-workspace).
 
 ## Launch
@@ -414,8 +412,6 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 - `.coordination-kit/` at the root, beside any other kit's `.<kit>/` folder. Git must ignore it:
   the store refuses an unignored state directory with `state-not-ignored`. The `/.*-kit/` pattern
   in `.gitignore` ignores every kit's folder. The kit never writes `.gitignore`; add the pattern yourself.
-- `.coordination-kit/workspace.json` in the checkout of each project outside the root's; see
-  [one workspace per project](#one-workspace-per-project).
 - `.worktrees/<work-id>/` at each project's checkout root, an item's worker worktree. [init](commands.md#init)
   adds `/.worktrees/` to the `.git/info/exclude` of each checkout.
 

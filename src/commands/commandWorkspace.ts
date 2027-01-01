@@ -163,6 +163,10 @@ function workspaceWithIds(
   return here.length > 0 ? own : (having[0] ?? null);
 }
 
+const NO_WORKSPACE =
+  "the folder is in no known workspace: run a command in its workspace's folder once, name one with " +
+  "--workspace, or run init in a repository";
+
 /** The refusal of a command that needs a workspace, outside one. */
 function workspaceRequired({ foreign, untrusted }: Place): Error {
   if (foreign !== undefined) {
@@ -171,11 +175,7 @@ function workspaceRequired({ foreign, untrusted }: Place): Error {
   const workspaces = workspaceRoots();
   const reason =
     untrusted === undefined
-      ? `the folder is in no workspace; ${
-          workspaces.length === 0
-            ? "to make one, run init in a repository"
-            : "go to one, or name it with --workspace"
-        }`
+      ? [NO_WORKSPACE, unreadableNote() ?? []].flat().join("; ")
       : `run a command in ${untrusted} itself before one below it, or name a workspace with --workspace`;
   return new DetailedStoreError("workspace-required", reasonLine(reason), { workspaces });
 }

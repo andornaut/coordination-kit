@@ -101,7 +101,7 @@ export function initText({
       path: join(workDirectory, "/"),
     }),
     ...roleInstructions.map(fileLine),
-    ...checkoutFiles({ link: null, localExclude }).map(fileLine),
+    ...checkoutFiles({ localExclude }).map(fileLine),
     ...nextSteps(commit, next),
     ...joinLines(joining),
   ]);
@@ -118,7 +118,6 @@ export function initWorkspaceText({
 }: {
   readonly commit: readonly string[];
   readonly checkouts: readonly {
-    readonly link: File | null;
     readonly localExclude: string | null;
   }[];
   readonly configFile: string;

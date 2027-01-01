@@ -18,9 +18,8 @@ import { expect, it, vi } from "vitest";
 import { runningClient } from "../adapters/claude/testFixture.ts";
 import { pinnedCli } from "../cli.ts";
 import { EXIT_OK } from "../core/cli/io.ts";
-import { workspaceRoots } from "../core/configuration/findWorkspace.ts";
+import { workspaceRoots, workspacesOf } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { workspaceOf } from "../core/configuration/workspaceLink.ts";
 import { scratchDirectory, TEST_CLOCK, writeFixtureJson } from "../core/testFixtures.ts";
 import { fakePiRoam } from "../launch/testing/piRoam.ts";
 import { readWorkspaceSettings } from "../launch/workspaceSettings.ts";
@@ -177,7 +176,7 @@ async function expectWhole(
   expect(JSON.stringify(await ok(at(root)("msg", "show", closed)))).toContain("Old history.");
   // The checkouts lead there, and the sessions have the same roles and rights.
   for (const checkout of [old, shop, kit]) {
-    expect(workspaceOf(checkout)).toBe(root);
+    expect(workspacesOf(checkout)).toEqual([root]);
   }
   expect(JSON.stringify(await ok(at(shop, BUILD)("msg", "list", "--peek")))).toContain(unread);
   expect((await ok(at(old, OPS)("question", "list"))).questions).toHaveLength(1);
@@ -200,7 +199,7 @@ const STEPS = [
   "switch",
   "state",
   "configuration",
-  "links",
+  "checkouts",
   "delivery",
   "old state",
   "old configuration",
@@ -367,10 +366,10 @@ it("finishes after the new workspace was used, but not pruned, and keeps the old
   const fixture = await workspace();
   const { base, old } = fixture;
   const to = join(base, "new");
-  await interrupted(old, to, "links");
+  await interrupted(old, to, "checkouts");
   const registry = readFileSync(join(old, ".coordination-kit/registry.json"), "utf8");
-  const work = at(fixture.shop, BUILD);
-  await ok(work("work", "block", "sh-0001", "--reason", "Waits", "--owner", "shop"));
+  const work = at(to, BUILD);
+  await ok(work("work", "block", "shop:sh-0001", "--reason", "Waits", "--owner", "shop"));
   expect((await at(to)("store", "prune")).err).toContain("move-pending");
   // An instruction file that is gone meanwhile stops nothing.
   rmSync(join(old, "docs"), { recursive: true });
@@ -392,14 +391,13 @@ it("does not write an instruction file through a link that was made meanwhile", 
   expect((await move(old, to)).resumed).toBe(true);
 });
 
-it("links only the projects that the new workspace still has", async () => {
+it("has only the projects that the new workspace still has", async () => {
   const { base, kit, old } = await workspace();
   const to = join(base, "new");
-  await interrupted(old, to, "links");
+  await interrupted(old, to, "checkouts");
   await ok(at(to)("project", "remove", "kit"));
   await move(old, to);
-  expect(workspaceOf(kit)).toBeNull();
-  expect(existsSync(join(kit, ".coordination-kit/workspace.json"))).toBe(false);
+  expect(workspacesOf(kit)).toEqual([]);
 });
 
 it("starts in a folder whose state folder is still empty", async () => {
@@ -472,7 +470,6 @@ it("moves to a new folder and back, and keeps each old state readable", async ()
   expect(existsSync(join(to, ".gitignore"))).toBe(false);
   expect(readdirSync(join(old, ".coordination-kit")).sort()).toEqual([
     there.retired.split("/").at(-1),
-    "workspace.json",
   ]);
   const retired = await ok(at(base)("--workspace", there.retired, "msg", "history"));
   expect(JSON.stringify(retired)).toContain(fixture.closed);
@@ -556,12 +553,11 @@ it("moves to a project and installs the kits that the old folder pins", async ()
     devDependencies: pins,
     name: "shop",
   });
-  expect(existsSync(join(shop, ".coordination-kit/workspace.json"))).toBe(false);
   expect(loadLayout(shop).config.projects).toMatchObject({ shop: { path: "." } });
   // The project at the new folder does not administer the workspace.
   expect((await at(shop, BUILD)("project", "remove", "kit")).err).toContain("caller-unauthorized");
   await ok(at(old, OPS)("project", "remove", "kit"));
-  expect(workspaceOf(kit)).toBe(null);
+  expect(workspacesOf(kit)).toEqual([]);
 });
 
 it("installs the kits of a workspace that uses the user's command only for Delivery Kit", async () => {
@@ -653,12 +649,12 @@ async function delivering() {
 }
 const paused = (root: string) => existsSync(join(root, ".delivery-kit/paused.json"));
 
-it.each(["links", "delivery"] as const)(
+it.each(["checkouts", "delivery"] as const)(
   "takes the state of Delivery Kit along when the move stopped after the step %s",
   async (stopped) => {
     const { old, ports, to } = await delivering();
     await interrupted(old, to, stopped, ports);
-    expect([paused(old), paused(to)]).toEqual([stopped === "links", stopped !== "links"]);
+    expect([paused(old), paused(to)]).toEqual([stopped === "checkouts", stopped !== "checkouts"]);
     expect(await move(old, to, { ports })).toMatchObject({
       deliveryState: "moved",
       ignore: ["/.coordination-kit/", "/node_modules/", "/.delivery-kit/"],
@@ -689,7 +685,7 @@ it("stays unfinished until Delivery Kit has moved its state", async () => {
   const failed = move(old, to, {
     ports,
     wrote: (step) => {
-      if (step === "links") {
+      if (step === "checkouts") {
         write(conflict, "{}\n");
       }
     },
@@ -803,7 +799,7 @@ it("refuses without a change", async () => {
   const unused = join(base, "unused");
   mkdirSync(join(unused, ".coordination-kit/arriving"), { recursive: true });
   await refused(unused, "has files and is no project of the workspace");
-  mkdirSync(join(kit, ".coordination-kit/arriving"));
+  mkdirSync(join(kit, ".coordination-kit/arriving"), { recursive: true });
   await refused(kit, "path-conflict");
   rmSync(join(kit, ".coordination-kit/arriving"), { recursive: true });
   write(join(kit, ".coordination-kit/launch/x.json"), "{}\n");

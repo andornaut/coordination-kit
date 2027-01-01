@@ -16,7 +16,6 @@ import { describe, expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { writeLink } from "../core/configuration/workspaceLink.ts";
 import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { collectInventory } from "../status/inventory.ts";
 import { Store } from "../store/db.ts";
@@ -641,7 +640,6 @@ describe("summary start and close", () => {
     const fixture = closedFixture({
       [DOC("sk-0005")]: workFile("sk-0005", "Next", "approved", { supersedes: "sk-0003" }),
     });
-    writeLink(realpathSync(fixture.kit), realpathSync(fixture.root));
     const codes = async () => {
       const io = liveIo(fixture, fixture.kit);
       await main(io, ["--format=json", "check", KIT]);

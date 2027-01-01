@@ -1,31 +1,45 @@
-import { chmodSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
 import { hasSession, rootCli, workspaceRoot } from "../../../extensions/pi-roam/root.ts";
-import { writeLink } from "../../core/configuration/workspaceLink.ts";
-import { scratchDirectory, writeUserConfig } from "../../core/testFixtures.ts";
+import { rememberWorkspace } from "../../core/configuration/findWorkspace.ts";
+import { scratchDirectory, writeFixtureJson, writeUserConfig } from "../../core/testFixtures.ts";
 import { git } from "../../work/testLive.ts";
 
-it("finds same and different real roots, with null only for confirmed absence", () => {
-  const base = scratchDirectory("coordination-kit-pi-roam-root-");
-  const [one, two, project] = ["one", "two", "project"].map((name) => join(base, name));
-  for (const folder of [join(one!, "ada"), two!, join(project!, "src")]) {
-    mkdirSync(folder, { recursive: true });
-  }
-  writeFileSync(join(one!, "coordination-kit.json"), "{}\n");
-  writeFileSync(join(two!, "coordination-kit.json"), "{}\n");
-  writeLink(project!, two!);
-  expect(workspaceRoot(join(one!, "ada"))).toBe(one);
-  expect(workspaceRoot(join(project!, "src"))).toBe(two);
-  expect(workspaceRoot(join(one!, "ada"))).not.toBe(workspaceRoot(join(project!, "src")));
+/** A workspace at `root` with the projects at `paths`, which the kit recorded. */
+function workspace(root: string, ...paths: string[]): string {
+  mkdirSync(root, { recursive: true });
+  const projects = Object.fromEntries(paths.map((path, index) => [`project${index}`, { path }]));
+  writeFixtureJson(join(root, "coordination-kit.json"), { projects, schema: 4 });
+  rememberWorkspace(root);
+  return root;
+}
+
+it("finds the workspace at or above a folder, or the recorded one that lists the checkout", () => {
+  vi.stubEnv("XDG_STATE_HOME", scratchDirectory("user-state-"));
+  const base = realpathSync(scratchDirectory("coordination-kit-pi-roam-root-"));
+  const project = join(base, "project");
+  mkdirSync(join(project, ".git"), { recursive: true });
+  mkdirSync(join(project, "src"));
+  expect(workspaceRoot(join(project, "src"))).toBeNull();
+  const one = workspace(join(base, "one"), ".");
+  const two = workspace(join(base, "two"), "../gone", "../project/src");
+  // What is gone or cannot be read does not hide the others.
+  rmSync(workspace(join(base, "lost"), "../project"), { recursive: true });
+  writeFileSync(join(workspace(join(base, "broken"), "../project"), "coordination-kit.json"), "{");
+  mkdirSync(join(one, "ada"));
+  expect(workspaceRoot(join(one, "ada"))).toBe(one);
+  expect(workspaceRoot(join(project, "src"))).toBe(two);
   expect(workspaceRoot(base)).toBeNull();
-  // A missing configuration or linked directory is confirmed absence, not a failed lookup.
-  rmSync(join(two!, "coordination-kit.json"));
-  expect(workspaceRoot(project!)).toBeNull();
-  rmSync(two!, { recursive: true });
-  expect(workspaceRoot(project!)).toBeNull();
+  const spy = vi.spyOn(process, "getuid").mockReturnValue(process.getuid!() + 1);
+  expect(workspaceRoot(project)).toBeNull();
+  spy.mockRestore();
+  workspace(one, "../project");
+  expect(() => workspaceRoot(project)).toThrow(`several workspaces have the checkout ${project}`);
+  rmSync(join(two, "coordination-kit.json"));
+  expect(workspaceRoot(project)).toBe(one);
 });
 
 it("finds the root of the primary checkout from a linked worktree", () => {
@@ -43,60 +57,11 @@ it("finds the root of the primary checkout from a linked worktree", () => {
   }
   git(root!, "worktree", "add", "-q", own);
   expect(workspaceRoot(own)).toBe(root);
-  // The project belongs to ROOT now, and only its primary checkout has the link.
+  // The project belongs to ROOT now, whose configuration names only its primary checkout.
   rmSync(join(project!, "coordination-kit.json"));
-  writeLink(project!, root!);
+  workspace(root!, "../project");
   git(project!, "worktree", "add", "-q", elsewhere!);
   expect(workspaceRoot(elsewhere!)).toBe(root);
-});
-
-it("propagates malformed workspace links", () => {
-  const base = scratchDirectory("coordination-kit-pi-roam-malformed-");
-  const project = join(base, "project");
-  const link = join(project, ".coordination-kit", "workspace.json");
-  mkdirSync(join(project, ".coordination-kit"), { recursive: true });
-  writeFileSync(link, "{");
-  expect(() => workspaceRoot(project)).toThrow(SyntaxError);
-  writeFileSync(link, JSON.stringify({ root: 42 }));
-  expect(() => workspaceRoot(project)).toThrow(/non-empty string/u);
-});
-
-it("propagates dangling workspace roots and links", () => {
-  const base = scratchDirectory("coordination-kit-pi-roam-dangling-");
-  const root = join(base, "root");
-  const project = join(base, "project");
-  const link = join(project, ".coordination-kit", "workspace.json");
-  mkdirSync(root, { recursive: true });
-  mkdirSync(project, { recursive: true });
-  writeFileSync(join(root, "coordination-kit.json"), "{}\n");
-  writeLink(project, root);
-  rmSync(root, { recursive: true });
-  symlinkSync(join(base, "missing-root"), root);
-  expect(() => workspaceRoot(project)).toThrow();
-  rmSync(root);
-  rmSync(link);
-  symlinkSync(join(base, "missing-link"), link);
-  expect(() => workspaceRoot(project)).toThrow();
-});
-
-it("propagates workspace permission failures", () => {
-  if (process.getuid?.() === 0) {
-    return;
-  }
-  const base = scratchDirectory("coordination-kit-pi-roam-permission-");
-  const root = join(base, "root");
-  const project = join(base, "project");
-  const link = join(project, ".coordination-kit", "workspace.json");
-  mkdirSync(root, { recursive: true });
-  mkdirSync(project, { recursive: true });
-  writeFileSync(join(root, "coordination-kit.json"), "{}\n");
-  writeLink(project, root);
-  chmodSync(link, 0);
-  try {
-    expect(() => workspaceRoot(project)).toThrow();
-  } finally {
-    chmodSync(link, 0o600);
-  }
 });
 
 it("trusts a root only when its own registry has a session of the server", () => {

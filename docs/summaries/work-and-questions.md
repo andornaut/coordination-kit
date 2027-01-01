@@ -64,7 +64,7 @@ at `.`.
   (ck-0203). Writes still need exact IDs (ck-0074).
 - Generated evidence is retired after release unless a current consumer or an open decision needs it
   (ck-0123).
-- `init` keeps the configuration of a root with several projects. It writes the links and exclude lines of its checkouts
+- `init` keeps the configuration of a root with several projects. It writes the exclude lines of its checkouts
   and upgrades the kit that the root's `package.json` names. It refuses setup options with `init-options-unsupported` (ck-0258).
 - `init` refuses a linked worktree with `checkout-not-primary` (ck-0262).
 

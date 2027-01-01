@@ -167,22 +167,13 @@ describe("pinned entry", () => {
     expect(result.stderr).not.toContain("could not be imported");
   });
 
-  it("preserves curated option and root errors", async () => {
+  it("preserves curated option errors", async () => {
     const ws = workspace();
     install(ws.coordinator, "{", "");
     const option = await run(ws.coordinator, ws.baseEnv(), ["--format", "yaml", "status"]);
     expect(option.code).toBe(2);
     expect(option.stderr).toContain("--format must be text or json");
     expect(option.stderr).not.toContain(METADATA_ERROR);
-    const root = join(ws.root, "broken-root");
-    mkdirSync(join(root, ".coordination-kit"), { recursive: true });
-    writeFileSync(join(root, ".coordination-kit/workspace.json"), "{");
-    install(root, "{", "");
-    const unreadable = await run(root, ws.baseEnv(), ["status"]);
-    expect(unreadable.code).toBe(3);
-    expect(unreadable.stderr).toContain("workspace-unknown");
-    expect(unreadable.stderr).toContain(".coordination-kit/workspace.json");
-    expect(unreadable.stderr).not.toContain(METADATA_ERROR);
   });
 
   it("supports pathToFileURL for a pinned path with spaces, # and %", async () => {

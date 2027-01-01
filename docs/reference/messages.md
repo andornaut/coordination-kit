@@ -352,8 +352,8 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
 - Pi Roam: the Coordination Kit plugin runs in the Pi Roam server. Its worker part
   gives every program of a session `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves
   every root that its sessions are in. A session's root is the nearest folder, at or above the session's
-  folder, that holds a `coordination-kit.json` or a
-  [workspace link](configuration.md#one-workspace-per-project) to such a folder. A linked Git worktree counts as its primary checkout. A session without one, or on another machine, is
+  folder, that holds a `coordination-kit.json`, or the
+  [known workspace](configuration.md#one-workspace-per-project) that has the Git checkout there. A linked Git worktree counts as its primary checkout. A session without one, or on another machine, is
   left alone. A root lookup failure skips that session for the moment and is reported once per continuous
   failure. So [`session join`](commands.md#session-join) moves a session that was made by hand, for example with
   Pi Roam's default scratch folder, to its project's folder. It does not move a

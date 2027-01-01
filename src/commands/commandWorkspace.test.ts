@@ -1,15 +1,7 @@
 // The workspace that each command uses, from a folder outside any, from below one, and in a session of
 // another one.
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  cpSync,
-  mkdirSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -18,7 +10,6 @@ import { pinnedCli } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { rememberWorkspace, workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { writeLink } from "../core/configuration/workspaceLink.ts";
 import { scratchDirectory, writeFixtureJson } from "../core/testFixtures.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { runCli } from "../testCli.ts";
@@ -92,17 +83,16 @@ describe("the current workspace", () => {
     }
   });
 
-  it("is the nearer of a workspace and the link of a checkout inside it", () => {
+  it("is the nearer of a workspace and the project of another one inside it", () => {
     const { depot, runs, shop } = setup();
     const inner = join(depot, "inner");
     mkdirSync(join(inner, "src"), { recursive: true });
     git(inner, "init", "-q");
+    expect(runs(join(inner, "src"), {}, "wake", "pause")).toBe(depot);
     writeFixtureJson(join(shop, "coordination-kit.json"), {
       projects: { inner: { path: "../depot/inner" }, shop: { path: "." } },
       schema: 4,
     });
-    expect(runs(join(inner, "src"), {}, "wake", "pause")).toBe(depot);
-    writeLink(inner, shop);
     expect(runs(inner, {}, "wake", "pause")).toBe(shop);
     expect(runs(join(inner, "src"), {}, "wake", "pause")).toBe(shop);
     expect(runs(join(depot, "src"), {}, "wake", "pause")).toBe(depot);
@@ -178,12 +168,15 @@ describe("a command outside a workspace", () => {
       expect([argv, code]).toEqual([argv, EXIT_REFUSED]);
       expect(JSON.parse(err)).toEqual({
         error: "workspace-required",
-        reason: "the folder is in no workspace; go to one, or name it with --workspace",
+        reason:
+          "the folder is in no known workspace: run a command in its workspace's folder once, " +
+          "name one with --workspace, or run init in a repository",
         workspaces: [depot, shop],
       });
     }
     expect((await runCli(parent, { HOME }, ["wake", "pause"])).err).toBe(
-      "coordination-kit: the folder is in no workspace; go to one, or name it with --workspace " +
+      "coordination-kit: the folder is in no known workspace: run a command in its workspace's folder " +
+        "once, name one with --workspace, or run init in a repository " +
         `(workspace-required)\n  ${depot}\n  ${shop}\n`,
     );
     expect((await json(parent, {}, "wake", "pause", "--no")).code).toBe(EXIT_USAGE);
@@ -259,33 +252,11 @@ describe("a command below a workspace that does not count", () => {
     const foreign = process.getuid!() + 1;
     const spy = vi.spyOn(process, "getuid");
     onTestFinished(() => spy.mockRestore());
-    /** The owner of what the next lookups find is another user, after `own` lookups. */
-    const strange = (own: number) => {
-      for (let count = 0; count < own; count += 1) {
-        spy.mockReturnValueOnce(foreign - 1);
-      }
-      spy.mockReturnValueOnce(foreign);
-    };
-    strange(1);
+    // The owner of what the next lookup finds is another user.
+    spy.mockReturnValueOnce(foreign);
     expect(runs(below, {}, "session", "list", "depot")).toBe(depot);
-    strange(1);
+    spy.mockReturnValueOnce(foreign);
     expect((await json(below, {}, "status")).err).toContain('"error":"workspace-foreign"');
-
-    // Only a private state folder there.
-    const secret = join(parent, "secret");
-    mkdirSync(join(secret, "src"), { recursive: true });
-    mkdirSync(join(secret, ".coordination-kit"), { mode: 0 });
-    strange(1);
-    expect(runs(join(secret, "src"), {}, "session", "list", "depot")).toBe(depot);
-    chmodSync(join(secret, ".coordination-kit"), 0o700);
-
-    // A link of the user to a workspace of another one, whose configuration is not read.
-    const theirs = join(parent, "theirs");
-    mkdirSync(theirs);
-    writeFileSync(join(theirs, "coordination-kit.json"), "{");
-    writeLink(secret, theirs);
-    strange(3);
-    expect(runs(join(secret, "src"), {}, "session", "list", "depot")).toBe(depot);
   });
 
   it("uses another workspace only when the command names it or belongs to it", async () => {

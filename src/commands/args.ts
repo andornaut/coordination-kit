@@ -23,9 +23,9 @@ import { WorkspaceForeign } from "../core/cli/root.ts";
 import { workspaceTitle } from "../core/cli/text.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
+import { CheckoutAmbiguous } from "../core/configuration/findWorkspace.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
 import { UserConfigInvalid } from "../core/configuration/userConfig.ts";
-import { WorkspaceUnknown } from "../core/configuration/workspaceLink.ts";
 import { errorMessage } from "../core/errors.ts";
 import { CONVERSATION_ID_PATTERN, isRecord, type ValidationError } from "../core/validate.ts";
 import { LaunchRefusal } from "../launch/index.ts";
@@ -430,8 +430,12 @@ function domainRefusal(error: unknown): Refusal | undefined {
   if (error instanceof WorkspaceForeign) {
     return { code: "workspace-foreign", reason: reasonLine(error.message) };
   }
-  if (error instanceof WorkspaceUnknown) {
-    return { code: "workspace-unknown", reason: reasonLine(error.message) };
+  if (error instanceof CheckoutAmbiguous) {
+    return {
+      code: "workspace-ambiguous",
+      details: { workspaces: [...error.roots] },
+      reason: reasonLine(error.message),
+    };
   }
   if (error instanceof ConfigInvalid) {
     return { code: "config-invalid", reason: fileIssues(error) };

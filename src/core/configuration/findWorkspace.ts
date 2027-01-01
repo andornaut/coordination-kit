@@ -1,7 +1,7 @@
 // The workspaces on this machine. Each command that succeeds in a workspace records its folder, one file
-// each, in the user's state directory, so an address finds its workspace from any folder. Nothing
-// else follows from being recorded: it grants no trust. A project ID is unique among them, so that an
-// address names one role on the machine.
+// each, in the user's state directory, so an address finds its workspace from any folder, and the checkout
+// of a project the workspace that lists it. A project ID is unique among them, so that an address names
+// one role on the machine.
 import {
   existsSync,
   mkdirSync,
@@ -13,11 +13,12 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { holdLock, LockBusy, type LockHandle } from "../files/lock.ts";
+import { repositoryTop } from "../git.ts";
 import { homeFolder } from "../home.ts";
 import { sha256Hex } from "../ids.ts";
 import { isRecord } from "../validate.ts";
 import { CONFIG_FILE_NAME, STATE_DIR_NAME } from "./layout.ts";
-import { foreignPart } from "./owner.ts";
+import { foreignPart, foreignPath } from "./owner.ts";
 
 /** A project that several workspaces have, so that its name alone does not say which is meant. */
 export class ProjectAmbiguous extends Error {
@@ -28,6 +29,20 @@ export class ProjectAmbiguous extends Error {
     super(`several workspaces have a project ${project}: ${roots.join(", ")}`);
     this.name = "ProjectAmbiguous";
     this.project = project;
+    this.roots = roots;
+  }
+}
+
+/** A checkout that several workspaces have, so that none of them is the current one there. */
+export class CheckoutAmbiguous extends Error {
+  readonly roots: readonly string[];
+
+  constructor(checkout: string, roots: readonly string[]) {
+    super(
+      "several workspaces have the checkout: name one with --workspace, and run project remove PROJECT in " +
+        `the others; ${checkout} is in ${roots.join(", ")}`,
+    );
+    this.name = "CheckoutAmbiguous";
     this.roots = roots;
   }
 }
@@ -78,29 +93,26 @@ export function rememberWorkspace(folder: string): void {
   }
 }
 
-/** Whether the user has used a workspace at `root`, a real path. */
-export const isRecorded = (root: string): boolean => existsSync(recordFile(root));
-
 /**
- * The IDs of the projects of the workspace at `root`: none without a configuration there, and null
- * when it cannot be read.
+ * The projects in the configuration of the workspace at `root`, as they are there: none without one, and
+ * null when it cannot be read. Another version of the kit can know settings that this one does not.
  */
-function projectsAt(root: string): readonly string[] | null {
+function projectsAt(root: string): Readonly<Record<string, unknown>> | null {
   try {
     const config: unknown = JSON.parse(readFileSync(join(root, CONFIG_FILE_NAME), "utf8"));
-    return isRecord(config) && isRecord(config.projects) ? Object.keys(config.projects) : null;
+    return isRecord(config) && isRecord(config.projects) ? config.projects : null;
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
-    return code === "ENOENT" || code === "ENOTDIR" ? [] : null;
+    return code === "ENOENT" || code === "ENOTDIR" ? {} : null;
   }
 }
 
-/** The real path of `root`, or `root` itself without one. */
-function realRoot(root: string): string {
+/** The real path of `path`, or `path` itself when it has none or cannot be resolved. */
+export function realPathOr(path: string): string {
   try {
-    return realpathSync(root);
+    return realpathSync(path);
   } catch {
-    return root;
+    return path;
   }
 }
 
@@ -118,7 +130,8 @@ function isForeign(root: string): boolean {
 
 /**
  * The folders that the records name, and the paths of the records that cannot be used: those that cannot
- * be read, and those of a workspace that is another user's now, in which nothing is read.
+ * be read, those of another user, and those of a workspace that is another user's now. Nothing of another
+ * user is read.
  */
 function readRecords(): { readonly folders: string[]; readonly unreadable: string[] } {
   const directory = recordsDirectory();
@@ -135,8 +148,9 @@ function readRecords(): { readonly folders: string[]; readonly unreadable: strin
   for (const name of names) {
     const path = join(directory, name);
     try {
-      const folder = readFileSync(path, "utf8").trimEnd();
-      if (isForeign(folder)) {
+      const folder =
+        foreignPath(directory, name) === null ? readFileSync(path, "utf8").trimEnd() : null;
+      if (folder === null || isForeign(folder)) {
         unreadable.push(path);
       } else {
         folders.push(folder);
@@ -154,11 +168,18 @@ function readRecords(): { readonly folders: string[]; readonly unreadable: strin
  */
 export const unreadableRecords = (): readonly string[] => readRecords().unreadable;
 
+/** Whether the user has used a workspace at `root`, a real path. */
+export const isRecorded = (root: string): boolean => readRecords().folders.includes(root);
+
 /** The recorded workspaces that still have a configuration with projects, or an unreadable one. */
 export function workspaceRoots(): string[] {
+  const hasProjects = (root: string) => {
+    const projects = projectsAt(root);
+    return projects === null || Object.keys(projects).length > 0;
+  };
   const roots = readRecords()
-    .folders.filter((root) => isAbsolute(root) && projectsAt(root)?.length !== 0 && !isCopy(root))
-    .map(realRoot);
+    .folders.filter((root) => isAbsolute(root) && hasProjects(root) && !isCopy(root))
+    .map(realPathOr);
   return [...new Set(roots)].sort();
 }
 
@@ -168,7 +189,7 @@ export const unreadableWorkspaces = (): string[] =>
 
 /** The recorded workspaces other than those at `own` that have `project`. */
 export function otherWorkspacesWith(project: string, ...own: readonly string[]): string[] {
-  const except = new Set(own.map(realRoot));
+  const except = new Set(own.map(realPathOr));
   return workspaceRoots().filter((root) => !except.has(root) && hasProject(root, project));
 }
 
@@ -179,7 +200,7 @@ export function otherWorkspacesWith(project: string, ...own: readonly string[]):
 export function workspaceWith(project: string, own?: string): string | null {
   const roots =
     own !== undefined && hasProject(own, project)
-      ? [realRoot(own), ...otherWorkspacesWith(project, own)].sort()
+      ? [realPathOr(own), ...otherWorkspacesWith(project, own)].sort()
       : otherWorkspacesWith(project);
   if (roots.length > 1) {
     throw new ProjectAmbiguous(project, roots);
@@ -189,7 +210,38 @@ export function workspaceWith(project: string, own?: string): string | null {
 
 /** Whether the workspace at `root` has `project`. */
 export const hasProject = (root: string, project: string): boolean =>
-  projectsAt(root)?.includes(project) === true;
+  Object.hasOwn(projectsAt(root) ?? {}, project);
+
+/** The real top of the Git checkout that holds `path`, or null without one or when it cannot be looked at. */
+function checkoutOf(path: string): string | null {
+  try {
+    return repositoryTop(realpathSync(path));
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a project of the workspace at `root` is in the Git checkout `checkout`, a real path. */
+const hasCheckout = (root: string, checkout: string): boolean =>
+  Object.values(projectsAt(root) ?? {}).some(
+    (project) =>
+      isRecord(project) &&
+      typeof project.path === "string" &&
+      checkoutOf(resolve(root, project.path)) === checkout,
+  );
+
+/**
+ * The workspaces that have the Git checkout `checkout`, a real path: itself when it has a configuration,
+ * else every recorded one with a project there. One that is gone or cannot be read counts as without it.
+ */
+export const workspacesOf = (checkout: string): string[] =>
+  existsSync(join(checkout, CONFIG_FILE_NAME))
+    ? [checkout]
+    : workspaceRoots().filter((root) => hasCheckout(root, checkout));
+
+/** The workspaces that have the Git checkout `checkout`, a real path, without those at `own`. */
+export const otherWorkspacesOf = (checkout: string, ...own: readonly string[]): string[] =>
+  workspacesOf(checkout).filter((root) => !own.includes(root));
 
 /** Whether the workspace at `root` has a configuration that cannot be read. */
 export const isUnreadable = (root: string): boolean => projectsAt(root) === null;

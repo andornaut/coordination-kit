@@ -1,19 +1,12 @@
 // The checkouts of a workspace: the root's and those of its projects. `init`, `project add` and a
-// move give each its link to the workspace and the lines that Git should ignore.
+// move give each the lines that Git should ignore.
 import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { type Layout, STATE_DIR_NAME } from "../../core/configuration/layout.ts";
-import {
-  linkedWorkspace,
-  linkFile,
-  workspaceOf,
-  WorkspaceUnknown,
-  writeLink,
-} from "../../core/configuration/workspaceLink.ts";
+import { otherWorkspacesOf } from "../../core/configuration/findWorkspace.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
 import { lstatIfExists } from "../../core/files/durable.ts";
 import { type GitRunner, isIgnored, repositoryRoot } from "../../core/git.ts";
-import { ReasonedStoreError } from "../../store/types.ts";
 import { ensureDirectory, regularFile } from "./scaffold.ts";
 
 /** A checkout of a workspace, and the projects there. */
@@ -22,36 +15,11 @@ interface Checkout {
   readonly projects: readonly string[];
 }
 
-/**
- * A configured project whose checkout is missing, cannot be read or is not known to be this
- * workspace's.
- */
+/** A configured project whose checkout is missing, cannot be read or is in another workspace too. */
 interface UnavailableProject {
   readonly project: string;
   readonly reason:
-    | "project-checkout-unavailable"
-    | "project-path-missing"
-    | "project-root-conflict"
-    | "workspace-unknown";
-}
-
-/**
- * Why the workspace at `root` must leave the checkout `folder` alone, or null; `from` gives it up.
- */
-function foreign(
-  root: string,
-  folder: string,
-  from: string | undefined,
-): UnavailableProject["reason"] | null {
-  try {
-    const owner = folder === root ? null : workspaceOf(folder);
-    return owner === null || owner === root || owner === from ? null : "project-root-conflict";
-  } catch (error) {
-    if (error instanceof WorkspaceUnknown) {
-      return "workspace-unknown";
-    }
-    throw error;
-  }
+    "project-checkout-unavailable" | "project-path-missing" | "project-root-conflict";
 }
 
 /**
@@ -82,9 +50,9 @@ export function workspaceCheckouts(
     projects.set(checkout, [...(projects.get(checkout) ?? []), id]);
   }
   const checkouts = [...projects].flatMap(([folder, ids]) => {
-    const reason = foreign(root, folder, from);
-    if (reason !== null) {
-      unavailable.push(...ids.map((project) => ({ project, reason })));
+    if (otherWorkspacesOf(folder, root, from ?? root).length > 0) {
+      const reason = "project-root-conflict";
+      unavailable.push(...ids.map((project) => ({ project, reason }) as const));
       return [];
     }
     return [{ folder, projects: ids }];
@@ -96,28 +64,12 @@ export function workspaceCheckouts(
 const WORKTREES = ".worktrees/";
 
 /**
- * What the checkout `folder` of the workspace at `root` lacks. `excluded` are the lines for the
- * repository's exclude file `localExclude`: the folder of the worker worktrees, unless Git already
- * ignores it. A checkout other than the root also gets its link to the workspace, in a state folder
- * that Git is to ignore. The plan carries the owner read now so the writer can refuse a different
- * owner later. `own` names further folders of the root for the exclude file.
+ * What the checkout `folder` lacks. `excluded` are the lines for the repository's exclude file
+ * `localExclude`: the folder of the worker worktrees and the `own` ones, unless Git already ignores
+ * them.
  */
-export function checkoutPlan(
-  git: GitRunner,
-  folder: string,
-  root: string,
-  own: readonly string[] = [],
-) {
-  const owner = folder === root ? null : workspaceOf(folder);
-  const linked = folder === root ? null : linkedWorkspace(folder);
-  const link =
-    folder === root
-      ? null
-      : {
-          action: linked === null ? "create" : linked === root ? "preserve" : "update",
-          path: linkFile(folder),
-        };
-  const excluded = [WORKTREES, ...(link === null ? own : [`${STATE_DIR_NAME}/`])]
+export function checkoutPlan(git: GitRunner, folder: string, own: readonly string[] = []) {
+  const excluded = [WORKTREES, ...own]
     .filter((name) => !isIgnored(git, folder, name))
     .map((name) => `/${name}`);
   const localExclude =
@@ -129,47 +81,24 @@ export function checkoutPlan(
           "--git-path",
           "info/exclude",
         ]).trimEnd();
-  return { excluded, folder, link, localExclude, owner, root };
+  return { excluded, folder, localExclude };
 }
 
 type CheckoutPlan = ReturnType<typeof checkoutPlan>;
 
-/** Write what `checkoutPlan` planned, provided ownership has not become unknown or conflicted. */
-export function applyCheckout({
-  excluded,
-  folder,
-  link,
-  localExclude,
-  owner,
-  root,
-}: CheckoutPlan): void {
-  if (link !== null) {
-    const current = workspaceOf(folder);
-    if (current !== null && current !== root && current !== owner) {
-      throw new ReasonedStoreError(
-        "project-root-conflict",
-        "the checkout belongs to another workspace: run project remove PROJECT there first",
-      );
-    }
+/** Write what `checkoutPlan` planned. */
+export function applyCheckout({ excluded, localExclude }: CheckoutPlan): void {
+  if (localExclude === null) {
+    return;
   }
-  if (localExclude !== null) {
-    ensureDirectory(dirname(localExclude));
-    const previous = regularFile(localExclude) ? readFileSync(localExclude, "utf8") : "";
-    const line = previous.includes("\r\n") ? "\r\n" : "\n";
-    const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
-    const lines = excluded.map((pattern) => `${pattern}${line}`).join("");
-    appendFileSync(localExclude, `${prefix}${lines}`, { mode: 0o644 });
-  }
-  if (link !== null && link.action !== "preserve") {
-    writeLink(folder, root);
-  }
+  ensureDirectory(dirname(localExclude));
+  const previous = regularFile(localExclude) ? readFileSync(localExclude, "utf8") : "";
+  const line = previous.includes("\r\n") ? "\r\n" : "\n";
+  const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
+  const lines = excluded.map((pattern) => `${pattern}${line}`).join("");
+  appendFileSync(localExclude, `${prefix}${lines}`, { mode: 0o644 });
 }
 
-/** What `applyCheckout` does with each file, a link that was right already included. */
-export const checkoutFiles = ({
-  link,
-  localExclude,
-}: Pick<CheckoutPlan, "link" | "localExclude">) => [
-  ...(link === null ? [] : [link]),
-  ...(localExclude === null ? [] : [{ action: "update", path: localExclude }]),
-];
+/** The file that `applyCheckout` changes, if any. */
+export const checkoutFiles = ({ localExclude }: Pick<CheckoutPlan, "localExclude">) =>
+  localExclude === null ? [] : [{ action: "update", path: localExclude }];

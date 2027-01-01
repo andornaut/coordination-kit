@@ -163,7 +163,7 @@ export function moveText(result: MoveOutput, find: SessionLookup): string {
     ...(questions.length === 0 ? [] : [`Pending questions: ${questions.join(", ")}`]),
     ...(work.length === 0 ? [] : [`Work in progress: ${work.join(", ")}`]),
     ...copied.map((path) => `Copied ${path}`),
-    ...unavailable.map((project) => `No link for ${project}: its checkout cannot be read`),
+    ...unavailable.map((project) => `No exclude lines for ${project}: its checkout cannot be read`),
     `Older history stays in ${from}: ${history}`,
     ...next.map((command) => `Next: ${command}`),
     ...nextSteps([
@@ -182,7 +182,7 @@ export function workspaceMoveText(result: WorkspaceMoveOutput): string {
     `${resumed ? "Finished moving" : "Moved"} the workspace from ${from} to ${workspace}`,
     ...(kit === null ? [] : [`Installed coordination-kit ${kit}`]),
     ...copied.map((path) => `Copied ${path}`),
-    ...unavailable.map((id) => `No link for ${id}: its checkout cannot be read`),
+    ...unavailable.map((id) => `No exclude lines for ${id}: its checkout cannot be read`),
     ...(project === null ? [] : [`${from} is the project ${project} of the workspace now`]),
     ...(project === null || project !== coordinator
       ? []

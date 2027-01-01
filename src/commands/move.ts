@@ -33,10 +33,9 @@ import {
   validateConfig,
   type WorkspaceConfig,
 } from "../core/configuration/layout.ts";
-import { repositoryTop } from "../core/configuration/workspaceLink.ts";
 import { fsyncDirectory, writeJsonDurable } from "../core/files/durable.ts";
 import type { LockHandle } from "../core/files/lock.ts";
-import { type GitRunner, systemGit } from "../core/git.ts";
+import { type GitRunner, repositoryTop, systemGit } from "../core/git.ts";
 import { ValidationError } from "../core/validate.ts";
 import type { Registry, SessionRecord } from "../registry/schema.ts";
 import {
@@ -103,7 +102,7 @@ export interface MoveOutput {
   readonly work: readonly string[];
   /** The instruction files copied to the other workspace. */
   readonly copied: readonly string[];
-  /** The moved projects whose checkout cannot be read, so that its link is unchanged. */
+  /** The moved projects whose checkout cannot be read, so that its exclude file is unchanged. */
   readonly unavailable: readonly string[];
   /** The command that reads the messages that stay. */
   readonly history: string;
@@ -394,9 +393,9 @@ function applyMove(
   const raw = withEntries(sides.target.raw, plan.entries);
   const config = validateConfig(raw, sides.target.layout.configFile);
   const { checkouts, unavailable } = workspaceCheckouts(git, { config, root: plan.to }, plan.from);
-  const links = checkouts
+  const excludes = checkouts
     .filter(({ projects: ids }) => ids.some((id) => projects.includes(id)))
-    .map(({ folder }) => checkoutPlan(git, folder, plan.to));
+    .map(({ folder }) => checkoutPlan(git, folder));
 
   const record = (move: MovePlan) => {
     departProjects(source.store, OPERATOR_ACTOR, move);
@@ -444,8 +443,8 @@ function applyMove(
   ];
   addSessions(context, sides.target, config, joining);
   wrote("target registry");
-  links.forEach(applyCheckout);
-  wrote("links");
+  excludes.forEach(applyCheckout);
+  wrote("checkouts");
   const empty = removeProjects(context, source, projects, joining, wrote);
   rmSync(moveFile(source.layout), { force: true });
 

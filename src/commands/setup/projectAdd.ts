@@ -8,15 +8,18 @@ import { resolve } from "node:path";
 import { command } from "../../core/cli/command.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { textOf } from "../../core/cli/text.ts";
-import { withProjectNames } from "../../core/configuration/findWorkspace.ts";
+import {
+  otherWorkspacesOf,
+  withProjectNames,
+  workspacesOf,
+} from "../../core/configuration/findWorkspace.ts";
 import {
   type Layout,
   loadLayout,
   validateConfig,
   type WorkspaceConfig,
 } from "../../core/configuration/layout.ts";
-import { repositoryTop, workspaceOf } from "../../core/configuration/workspaceLink.ts";
-import { systemGit } from "../../core/git.ts";
+import { repositoryTop, systemGit } from "../../core/git.ts";
 import { type Json, ValidationError } from "../../core/validate.ts";
 import { writtenRegistry } from "../../registry/store.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
@@ -176,10 +179,9 @@ function addProjects(
 
 /** The one workspace other than `root` that has some of `checkouts`, or null. */
 function otherWorkspace(root: string, checkouts: readonly string[]): string | null {
-  const owners = new Set(checkouts.map(workspaceOf).filter((owner) => owner !== null));
-  owners.delete(root);
+  const owners = new Set(checkouts.flatMap((checkout) => otherWorkspacesOf(checkout, root)));
   if (owners.size > 1) {
-    throw new Usage("the PATHs are in different workspaces: move those of one at a time");
+    throw new Usage("the PATHs are in several workspaces: move those of one at a time");
   }
   return [...owners][0] ?? null;
 }
@@ -238,7 +240,7 @@ async function bringProjects(
     const source = loadLayout(other);
     // The checkouts that come from no workspace are added after the move, so refuse them before it.
     const raw = JSON.parse(readFileSync(layout.configFile, "utf8")) as Json;
-    const fresh = checkouts.filter((path) => workspaceOf(path) !== other);
+    const fresh = checkouts.filter((path) => !workspacesOf(path).includes(other));
     const { results } = planProjects(root, { config: layout.config, raw }, fresh, {});
     const ids = results.filter(({ duplicate }) => !duplicate).map(({ project }) => project);
     refuseTakenProjects(ids, [root], TAKEN);

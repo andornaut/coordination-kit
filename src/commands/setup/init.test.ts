@@ -796,28 +796,22 @@ describe("workspace init", () => {
 
   const read = (path: string) => readFileSync(path, "utf8");
 
-  it("links each checkout, keeps the configuration and repeats unchanged", async () => {
+  it("prepares each checkout, keeps the configuration and repeats unchanged", async () => {
     const { base, config, entry, initAt, root } = workspace();
     const [ada, archie] = [join(base, "ada"), join(base, "archie")];
     const exclude = (path: string) => join(path, ".git", "info", "exclude");
-    const link = (folder: string, action: string) => ({
-      action,
-      path: join(folder, ".coordination-kit", "workspace.json"),
-    });
     const first = await initAt();
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
       checkouts: [
-        { folder: root, link: null, localExclude: exclude(root), projects: ["games", "tools"] },
+        { folder: root, localExclude: exclude(root), projects: ["games", "tools"] },
         {
           folder: ada,
-          link: link(ada, "create"),
           localExclude: exclude(ada),
           projects: ["ada", "ada-docs"],
         },
         {
           folder: archie,
-          link: link(archie, "create"),
           localExclude: exclude(archie),
           projects: ["archie"],
         },
@@ -839,11 +833,7 @@ describe("workspace init", () => {
 
     const excludes = folders.map((path) => read(exclude(path)));
     expect((await initAt()).json).toMatchObject({
-      checkouts: [
-        { link: null, localExclude: null },
-        { link: link(ada, "preserve"), localExclude: null },
-        { link: link(archie, "preserve"), localExclude: null },
-      ],
+      checkouts: folders.map(() => ({ localExclude: null })),
     });
     expect(folders.map((path) => read(exclude(path)))).toEqual(excludes);
 

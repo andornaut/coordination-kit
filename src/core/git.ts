@@ -1,8 +1,20 @@
 // Read-only Git access: repository resolution and the files under a directory on a ref. Every call
 // reads local refs and objects only; nothing fetches, checks out or writes.
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+/** The nearest folder at or above `path` that holds a `.git` entry, or null. It runs no Git. */
+export function repositoryTop(path: string): string | null {
+  for (let folder = resolve(path); ; folder = dirname(folder)) {
+    if (lstatSync(join(folder, ".git"), { throwIfNoEntry: false }) !== undefined) {
+      return folder;
+    }
+    if (folder === dirname(folder)) {
+      return null;
+    }
+  }
+}
 
 /** Runs one read-only git command in `cwd` and returns stdout; throws on a nonzero exit. */
 export type GitRunner = (cwd: string, args: readonly string[]) => string;

@@ -482,11 +482,6 @@ function makeRoot(base: string, name: string) {
   return { location, root };
 }
 
-function malformedWorkspace(folder: string): void {
-  mkdirSync(join(folder, ".coordination-kit"), { recursive: true });
-  writeFileSync(join(folder, ".coordination-kit", "workspace.json"), "{");
-}
-
 describe("Pi Roam relay roots", () => {
   const findSessions = loadFindSessions();
   const directories: string[] = [];
@@ -557,10 +552,12 @@ describe("Pi Roam relay roots", () => {
     ]);
   });
 
-  it("reports a malformed workspace link once and keeps the other roots", async () => {
+  it("reports a dangling coordination-kit.json symlink once and keeps the other roots", async () => {
     const base = temporaryFolder();
     const bad = join(base, "bad");
-    malformedWorkspace(bad);
+    mkdirSync(bad);
+    const config = join(bad, "coordination-kit.json");
+    symlinkSync("missing-config", config);
     const good = makeRoot(base, "good");
     const locations = new Map<string, ControlledLocation>([
       [FIRST, { machine: MACHINE, folder: bad }],
@@ -578,9 +575,10 @@ describe("Pi Roam relay roots", () => {
     }
     expect(errors).toHaveLength(1);
     expect(errors[0]?.[0]).toContain(FIRST);
-    expect(errors[0]?.[1]).toBeInstanceOf(SyntaxError);
+    expect(errors[0]?.[1]).toMatchObject({ code: "ENOENT" });
 
-    writeFileSync(join(bad, "coordination-kit.json"), "{}\n");
+    rmSync(config);
+    writeFileSync(config, "{}\n");
     const recovered = await findWithFailures(locations, failures, FIRST, SECOND);
     expect([...recovered.roots]).toEqual([
       [realpathSync(bad), [FIRST]],
@@ -590,29 +588,9 @@ describe("Pi Roam relay roots", () => {
     expect(errors).toHaveLength(1);
   });
 
-  it("reports and isolates a dangling coordination-kit.json symlink", async () => {
-    const base = temporaryFolder();
-    const bad = join(base, "bad");
-    mkdirSync(bad);
-    symlinkSync("missing-config", join(bad, "coordination-kit.json"));
-    const good = makeRoot(base, "good");
-    const locations = new Map<string, ControlledLocation>([
-      [FIRST, { machine: MACHINE, folder: bad }],
-      [SECOND, { machine: MACHINE, folder: good.location }],
-    ]);
-    const errors: unknown[][] = [];
-    Reflect.set(globalThis, RELAY_ERRORS, errors);
-
-    const { live, roots } = await find(locations, FIRST, SECOND);
-    expect([...live]).toEqual([FIRST, SECOND]);
-    expect([...roots]).toEqual([[realpathSync(good.root), [SECOND]]]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]?.[1]).toMatchObject({ code: "ENOENT" });
-  });
-
   it("does not look up the root of a location on another machine", async () => {
     const root = temporaryFolder();
-    malformedWorkspace(root);
+    symlinkSync("missing-config", join(root, "coordination-kit.json"));
     const locations = new Map<string, ControlledLocation>([
       [FIRST, { machine: "another-machine", folder: root }],
     ]);

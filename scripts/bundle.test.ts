@@ -64,7 +64,7 @@ describe("dist/cli.js", () => {
         const { status, stdout } = spawnSync(process.execPath, [cli, ...args], {
           cwd,
           encoding: "utf8",
-          env: { PATH: process.env.PATH, ...env },
+          env: { PATH: process.env.PATH, XDG_STATE_HOME: join(base, "state"), ...env },
         });
         return [status, stdout];
       };
@@ -81,14 +81,13 @@ describe("dist/cli.js", () => {
         3,
         "pinned status\n",
       ]);
-      // A project's checkout has the copy of the workspace that its link names.
+      // A project's checkout has the copy of the known workspace that lists it.
       const project = join(base, "project");
       mkdirSync(join(project, ".git"), { recursive: true });
-      mkdirSync(join(project, ".coordination-kit"));
-      writeFileSync(
-        join(project, ".coordination-kit/workspace.json"),
-        '{"root":"../workspace","schema":1}',
-      );
+      expect(run(project, ["status"])[1]).not.toContain("pinned");
+      const records = join(base, "state/coordination-kit/workspaces");
+      mkdirSync(records, { recursive: true });
+      writeFileSync(join(records, "workspace"), `${workspace}\n`);
       expect(run(project, ["status"])).toEqual([3, "pinned status\n"]);
       // Only init of a newer copy runs itself, so that it can upgrade the root.
       const pin = (version: string) =>

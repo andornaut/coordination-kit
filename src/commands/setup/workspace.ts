@@ -1,6 +1,4 @@
 // `init` of a workspace of several projects, and what its checkouts need.
-import { realpathSync } from "node:fs";
-
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Io, print } from "../../core/cli/io.ts";
 import { type Layout, loadLayout, singleProjectSettings } from "../../core/configuration/layout.ts";
@@ -15,11 +13,10 @@ import { CONFIG_CHANGED, withInitLock } from "./scaffold.ts";
 
 /** The plan of each checkout, and the projects whose checkout cannot be read. */
 function workspacePlans(git: GitRunner, layout: Pick<Layout, "config" | "root">) {
-  const root = realpathSync(layout.root);
   const { checkouts, unavailable } = workspaceCheckouts(git, layout);
   return {
     plans: checkouts.map(({ folder, projects }) => ({
-      plan: checkoutPlan(git, folder, root),
+      plan: checkoutPlan(git, folder),
       projects,
     })),
     unavailable,
@@ -28,7 +25,7 @@ function workspacePlans(git: GitRunner, layout: Pick<Layout, "config" | "root">)
 
 /**
  * Plan the checkouts of the workspace as `config` has it, which refuses, and return their writer.
- * It returns what it did with each file, without those that were right already.
+ * It returns the files that it changed.
  */
 export function planCheckouts(
   { env, layout }: Pick<StoreServiceContext, "env" | "layout">,
@@ -37,15 +34,13 @@ export function planCheckouts(
   const { plans } = workspacePlans(systemGit(env), { config, root: layout.root });
   return () => {
     plans.forEach(({ plan }) => applyCheckout(plan));
-    return plans
-      .flatMap(({ plan }) => checkoutFiles(plan))
-      .filter(({ action }) => action !== "preserve");
+    return plans.flatMap(({ plan }) => checkoutFiles(plan));
   };
 }
 
 /**
  * `init` on a workspace of several projects: the configuration stays as it is, and the root and
- * each project checkout get their exclude lines and links.
+ * each project checkout get their exclude lines.
  */
 export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitPorts): number {
   workspacePlans(git, loadLayout(repo));
@@ -63,9 +58,8 @@ export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitP
     print(
       io,
       {
-        checkouts: plans.map(({ plan: { folder, link, localExclude }, projects }) => ({
+        checkouts: plans.map(({ plan: { folder, localExclude }, projects }) => ({
           folder,
-          link,
           localExclude,
           projects,
         })),
@@ -77,7 +71,7 @@ export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitP
         projects: Object.keys(layout.config.projects),
         registryFile: layout.registryFile,
         revision,
-        schema: 2,
+        schema: 3,
         unavailable,
       },
       initWorkspaceText,

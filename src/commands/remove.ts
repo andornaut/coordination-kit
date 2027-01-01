@@ -3,9 +3,8 @@
 // `launch.delivery.notify`, so an interrupted run leaves a valid state that a rerun finishes. It
 // refuses while a session of the project runs or its state is unknown, and while work of the
 // project is started, which `work close` settles only for a configured project. It prints the
-// questions and messages the project leaves open with the command that settles each. The link of
-// its checkout goes with the last project there. Store history stays; work files, instructions and
-// the rest of the checkout are unchanged. The operator or a session of the coordinator may remove.
+// questions and messages the project leaves open with the command that settles each. Store history
+// stays, and the checkout is unchanged. The operator or a session of the coordinator may remove.
 // `role remove` shares the checks and the removal of sessions.
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
@@ -19,7 +18,6 @@ import {
   projectAddresses,
   validateConfig,
 } from "../core/configuration/layout.ts";
-import { lastLink } from "../core/configuration/workspaceLink.ts";
 import type { LockHandle } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
 import type { Registry, SessionRecord } from "../registry/schema.ts";
@@ -169,13 +167,9 @@ export function removeSessions(
   sessions: readonly SessionRecord[],
   leaves: (address: string) => boolean,
   lock: LockHandle,
-  links: readonly string[] = [],
 ): { readonly registry: Registry | undefined; readonly removed: readonly string[] } {
   const { layout } = context;
-  const removed = [
-    ...sessions.flatMap(({ name }) => sessionWakeFiles(layout, name)).filter(exists),
-    ...links,
-  ];
+  const removed = sessions.flatMap(({ name }) => sessionWakeFiles(layout, name)).filter(exists);
   for (const path of removed) {
     rmSync(path, { force: true });
   }
@@ -193,7 +187,7 @@ export interface RemoveOutput {
   readonly config: string;
   /** The registry revision after it, or null without a registry. */
   readonly registry: { readonly revision: number } | null;
-  /** The wake files removed, and the link of the checkout. */
+  /** The wake files removed. */
   readonly removed: readonly string[];
   /** The questions and messages the project leaves open, and the command that settles each. */
   readonly open: readonly Entry[];
@@ -226,7 +220,6 @@ export async function removeProject(
   const roles = configured
     ? projectAddresses(layout.config, project)
     : [...new Set(sessions.map(({ address }) => address))].sort();
-  const link = configured ? lastLink(realpathSync(layout.root), layout.config, project) : null;
   const open = await leftOpen(context, { project, roles, sessions }, { project });
   const written = withUnchangedConfig(layout, configBytes, (raw, lock) => {
     const done = removeSessions(
@@ -235,7 +228,6 @@ export async function removeProject(
       sessions,
       (address) => projectKey(project, address),
       lock,
-      link === null ? [] : [link],
     );
     if (configured) {
       const next = withNotify(withoutProjects(raw, [project]), (address) =>

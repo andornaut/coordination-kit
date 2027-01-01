@@ -1,41 +1,21 @@
-import {
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { join, relative } from "node:path";
+import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
 import { validateConfig } from "../../core/configuration/config.ts";
-import { linkFile, WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
+import { rememberWorkspace } from "../../core/configuration/findWorkspace.ts";
 import type { GitRunner } from "../../core/git.ts";
-import { scratchDirectory } from "../../core/testFixtures.ts";
+import { scratchDirectory, writeFixtureJson } from "../../core/testFixtures.ts";
 import type { Json } from "../../core/validate.ts";
-import { applyCheckout, checkoutPlan, workspaceCheckouts } from "./checkouts.ts";
+import { workspaceCheckouts } from "./checkouts.ts";
 
 const git: GitRunner = (cwd, args) => {
   if (args.includes("--show-toplevel")) {
     return `${cwd}\n${join(cwd, ".git")}\n`;
   }
-  if (args.includes("check-ignore")) {
-    return "";
-  }
   throw new Error(`unexpected Git arguments: ${args.join(" ")}`);
 };
-
-function failure(action: () => unknown): Error {
-  try {
-    action();
-  } catch (error) {
-    return error as Error;
-  }
-  throw new Error("expected checkout planning to fail");
-}
 
 function fixture(projects: Record<string, { path: string }>) {
   const base = realpathSync(scratchDirectory("ck-checkouts-"));
@@ -46,11 +26,6 @@ function fixture(projects: Record<string, { path: string }>) {
   }
   const raw: Json = { projects: { root: { path: "." }, ...projects }, schema: 4 };
   return { base, root, checkout, config: validateConfig(raw) };
-}
-
-function writeLinkText(checkout: string, root: string): void {
-  mkdirSync(join(checkout, ".coordination-kit"), { recursive: true });
-  writeFileSync(linkFile(checkout), JSON.stringify({ root: relative(checkout, root), schema: 1 }));
 }
 
 it("distinguishes a confirmed missing project path from a realpath failure", () => {
@@ -66,84 +41,20 @@ it("distinguishes a confirmed missing project path from a realpath failure", () 
   ]);
 });
 
-it("init creates a confirmed missing link and refuses to replace a dangling one", () => {
-  const { base, checkout, config, root } = fixture({ alpha: { path: "../checkout" } });
-  const found = workspaceCheckouts(git, { config, root });
-  expect(found.unavailable).toEqual([]);
-  const plan = checkoutPlan(git, checkout, root);
-  expect(plan.link).toMatchObject({ action: "create" });
-  applyCheckout(plan);
-  expect(JSON.parse(readFileSync(linkFile(checkout), "utf8"))).toEqual({
-    root: relative(checkout, root),
-    schema: 1,
-  });
-
-  rmSync(linkFile(checkout));
-  symlinkSync(join(base, "DO_NOT_PRINT-target"), linkFile(checkout));
-  const error = failure(() => applyCheckout(plan));
-  expect(error).toBeInstanceOf(WorkspaceUnknown);
-  expect(error.message).not.toContain("DO_NOT_PRINT");
-  expect(lstatSync(linkFile(checkout)).isSymbolicLink()).toBe(true);
-});
-
-it("refuses to apply a stale plan over another workspace's link", () => {
-  const { base, checkout, root } = fixture({ alpha: { path: "../checkout" } });
-  const plan = checkoutPlan(git, checkout, root);
-  const other = join(base, "other");
-  mkdirSync(join(other, ".git"), { recursive: true });
-  writeFileSync(
-    join(other, "coordination-kit.json"),
-    JSON.stringify({ projects: { alpha: { path: "../checkout" } }, schema: 4 }),
-  );
-  writeLinkText(checkout, other);
-  const error = failure(() => applyCheckout(plan));
-  expect(error).toMatchObject({ code: "project-root-conflict" });
-  expect(error.message).not.toContain(base);
-  expect(JSON.parse(readFileSync(linkFile(checkout), "utf8"))).toEqual({
-    root: relative(checkout, other),
-    schema: 1,
-  });
-});
-
-it("move replaces the link of the owner authorized at planning", () => {
+it("leaves out a checkout that another workspace has, unless that one gives it up", () => {
   const { base, checkout, config, root } = fixture({ alpha: { path: "../checkout" } });
   const from = join(base, "source");
-  mkdirSync(join(from, ".git"), { recursive: true });
-  writeFileSync(
-    join(from, "coordination-kit.json"),
-    JSON.stringify({ projects: { alpha: { path: "../checkout" } }, schema: 4 }),
-  );
-  writeLinkText(checkout, from);
-  const found = workspaceCheckouts(git, { config, root }, from);
-  expect(found.unavailable).toEqual([]);
-  const plan = checkoutPlan(git, checkout, root);
-  expect(plan.link).toMatchObject({ action: "update" });
-  applyCheckout(plan);
-  expect(JSON.parse(readFileSync(linkFile(checkout), "utf8"))).toEqual({
-    root: relative(checkout, root),
-    schema: 1,
+  mkdirSync(from);
+  writeFixtureJson(join(from, "coordination-kit.json"), {
+    projects: { alpha: { path: "../checkout" } },
+    schema: 4,
   });
-});
-
-it("move repairs a confirmed stale link but leaves unknown ownership untouched", () => {
-  const { base, checkout, config, root } = fixture({ alpha: { path: "../checkout" } });
-  const from = join(base, "source");
-  writeLinkText(checkout, from);
-  const stale = workspaceCheckouts(git, { config, root }, from);
-  expect(stale.unavailable).toEqual([]);
-  expect(stale.checkouts.map(({ folder }) => folder)).toEqual([root, checkout]);
-  const plan = checkoutPlan(git, checkout, root);
-  expect(plan.link).toMatchObject({ action: "update" });
-  applyCheckout(plan);
-  expect(JSON.parse(readFileSync(linkFile(checkout), "utf8"))).toEqual({
-    root: relative(checkout, root),
-    schema: 1,
+  rememberWorkspace(from);
+  expect(workspaceCheckouts(git, { config, root })).toEqual({
+    checkouts: [{ folder: root, projects: ["root"] }],
+    unavailable: [{ project: "alpha", reason: "project-root-conflict" }],
   });
-
-  rmSync(linkFile(checkout));
-  symlinkSync(join(base, "DO_NOT_PRINT-target"), linkFile(checkout));
-  const unknown = workspaceCheckouts(git, { config, root }, from);
-  expect(unknown.checkouts.map(({ folder }) => folder)).toEqual([root]);
-  expect(unknown.unavailable).toEqual([{ project: "alpha", reason: "workspace-unknown" }]);
-  expect(lstatSync(linkFile(checkout)).isSymbolicLink()).toBe(true);
+  const given = workspaceCheckouts(git, { config, root }, from);
+  expect(given.unavailable).toEqual([]);
+  expect(given.checkouts.map(({ folder }) => folder)).toEqual([root, checkout]);
 });

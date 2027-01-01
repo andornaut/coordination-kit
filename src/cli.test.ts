@@ -479,9 +479,5 @@ describe("pinned CLI", () => {
     const entry = calling(root);
     install(root, "{");
     expect(select(root, entry, ["--format", "yaml", "status"])).toBeUndefined();
-    const linked = scratchDirectory("ck-pinned-root-");
-    mkdirSync(join(linked, ".coordination-kit"));
-    writeFileSync(join(linked, ".coordination-kit/workspace.json"), "{");
-    expect(select(linked, entry)).toBeUndefined();
   });
 });

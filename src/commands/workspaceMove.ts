@@ -25,7 +25,11 @@ import { sessionLabel } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { VERSION } from "../core/cli/version.ts";
-import { rememberWorkspace, withProjectNames } from "../core/configuration/findWorkspace.ts";
+import {
+  otherWorkspacesOf,
+  rememberWorkspace,
+  withProjectNames,
+} from "../core/configuration/findWorkspace.ts";
 import {
   projectInstructionsPath,
   roleInstructionsPath,
@@ -40,7 +44,6 @@ import {
   validateConfig,
 } from "../core/configuration/layout.ts";
 import { foreignPart, foreignPath } from "../core/configuration/owner.ts";
-import { linkFile, repositoryTop, workspaceOf } from "../core/configuration/workspaceLink.ts";
 import { errorMessage } from "../core/errors.ts";
 import {
   fsyncDirectory,
@@ -50,7 +53,7 @@ import {
   writeDurable,
   writeJsonDurable,
 } from "../core/files/durable.ts";
-import { type GitRunner, isIgnored, systemGit } from "../core/git.ts";
+import { type GitRunner, isIgnored, repositoryTop, systemGit } from "../core/git.ts";
 import { isRecord } from "../core/validate.ts";
 import {
   type DeliveryMove,
@@ -119,7 +122,7 @@ export interface WorkspaceMoveOutput {
   /** The version of the kit installed at the new folder, or null. */
   readonly kit: string | null;
   readonly copied: readonly string[];
-  /** The projects whose checkout cannot be read, so that its link is unchanged. */
+  /** The projects whose checkout cannot be read, so that its exclude file is unchanged. */
   readonly unavailable: readonly string[];
   /** The old configuration, which is gone from its place. */
   readonly removedConfig: string;
@@ -222,12 +225,12 @@ const isUnusedState = (root: string): boolean =>
   readdirSync(stateDirectory(root)).every((name) => isTempOf(arrivalFile(root), name));
 
 /**
- * Whether the entry `name` of the state folder at `root` stays there: the link of a checkout to its
- * workspace, what earlier moves left, and the files of a move itself. Everything else belongs to the
+ * Whether the entry `name` of the state folder at `root` stays there: what earlier moves left, and the
+ * files of a move itself. Everything else belongs to the
  * workspace, files that the kit does not know included.
  */
 const stays = (root: string, name: string): boolean =>
-  [linkFile(root), arriving(root), arrivalFile(root), workspaceMoveFile(layoutPaths(root))]
+  [arriving(root), arrivalFile(root), workspaceMoveFile(layoutPaths(root))]
     .map((path) => basename(path))
     .includes(name) || name.startsWith("retired-");
 
@@ -288,8 +291,8 @@ function checkFolder(git: GitRunner, layout: Layout, from: string, to: string, i
     const names = exists(to) ? readdirSync(to) : [];
     if (names.includes(".git")) {
       projectCheckout(git, to);
-      const owner = workspaceOf(to);
-      if (owner !== null && owner !== from) {
+      const [owner] = otherWorkspacesOf(to, from);
+      if (owner !== undefined) {
         throw new ReasonedStoreError(
           "project-root-conflict",
           reasonLine(`${to} is a project of the workspace ${owner}`),
@@ -548,7 +551,6 @@ function finish(
   if (!exists(configFile)) {
     writeDurable(configFile, configText(plan.config), { mode: 0o644 });
   }
-  rmSync(linkFile(to), { force: true });
   wrote("configuration");
 
   // The projects can have changed there since the plan.
@@ -558,8 +560,10 @@ function finish(
   const delivers = namesDeliveryKit(to);
   // The second is there while Delivery Kit copies from another filesystem.
   const kitFolders = delivers ? [`${DELIVERY_STATE}/`, ".arriving-delivery-kit/"] : [];
-  checkouts.forEach(({ folder }) => applyCheckout(checkoutPlan(git, folder, to, kitFolders)));
-  wrote("links");
+  checkouts.forEach(({ folder }) =>
+    applyCheckout(checkoutPlan(git, folder, folder === to ? kitFolders : [])),
+  );
+  wrote("checkouts");
   // Its command asks this kit about the workspace at `to`, which waits for none of the locks held here.
   const delivery = plan.delivery ? finishDelivery(context.env, from, to) : null;
   wrote("delivery");
@@ -580,12 +584,12 @@ function finish(
     renameSync(old.configFile, join(retired, CONFIG_FILE_NAME));
     fsyncDirectory(from);
   }
-  wrote("old configuration");
-  // The plugin refuses while the old root is a workspace.
-  const roamWarnings = followInPiRoam(launch, moved, from);
   // Not earlier: until here two known workspaces have the same projects. A command at `to`, as Delivery Kit
   // runs one, can have recorded it already.
   rememberWorkspace(to);
+  wrote("old configuration");
+  // The plugin refuses while the old root is a workspace.
+  const roamWarnings = followInPiRoam(launch, moved, from);
   rmSync(workspaceMoveFile(old), { force: true });
   rmSync(arrivalFile(to), { force: true });
 
@@ -655,7 +659,7 @@ export async function moveWorkspace(
   const { env, layout } = context;
   const root = realpathSync(layout.root);
   const to = realFolder(resolve(context.cwd, path));
-  // A checkout whose link is changed already leads to the new folder, which names the old one.
+  // A command at the new folder finds the old one by the file that names it.
   const arrival = arrivingFrom(root);
   const from = arrival !== null && planOf(arrival)?.to === root ? arrival : root;
   const pending = planOf(from);
@@ -722,7 +726,7 @@ export async function moveWorkspace(
     if (!exists(join(to, ".git"))) {
       git(to, ["init", "--quiet"]);
     }
-    applyCheckout(checkoutPlan(git, to, to, ignoredFolders(install !== null)));
+    applyCheckout(checkoutPlan(git, to, ignoredFolders(install !== null)));
     // A .gitignore there can take the exclude file back.
     assertIgnored(git, to, install !== null);
   }

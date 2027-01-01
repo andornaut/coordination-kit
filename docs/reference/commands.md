@@ -84,10 +84,10 @@ first of these gives it:
 
 1. `--workspace`;
 2. a nonempty `COORDINATION_KIT_WORKSPACE`;
-3. the current workspace: the nearest folder at or above the working directory that holds `coordination-kit.json`, or that has the
-   [workspace link](configuration.md#one-workspace-per-project) of a project's checkout, which names the workspace. In one
-   folder the configuration wins over the link. So below a checkout that lies inside another workspace, its link wins over
-   the workspace around it.
+3. the current workspace: the nearest folder at or above the working directory that holds `coordination-kit.json`, or that is
+   the Git checkout of a project of a [known workspace](configuration.md#one-workspace-per-project). In one folder its own configuration
+   wins. So below a checkout that lies inside another workspace, the workspace of the checkout wins over the one around it.
+   A checkout that several known workspaces have is `workspace-ambiguous`, which lists them as `workspaces`.
 
 A named folder must be the root itself, or a folder of a linked worktree for the same folder of the primary checkout. The working
 directory in a linked worktree also means the same folder of the repository's primary checkout, so a command run in an
@@ -97,10 +97,10 @@ primary checkout moved, the folder stands for itself when it holds `.coordinatio
 error. Project files come from each project's configured [path](configuration.md#projects-and-roles) under the root.
 
 A workspace says which copy of the kit runs, so one above the working directory counts only when a command of the
-user already succeeded there, or when it, or the checkout with the link, is the top of the Git checkout that holds the working
+user already succeeded there, or when it is the top of the Git checkout that holds the working
 directory. Below any other one a command is refused with `workspace-required`, which names that folder, and `status`,
 `session list` and `work list` report on no other workspace instead. Only a command that names a project, message or question of
-another workspace, or whose calling session belongs to one, runs there. A folder, configuration, link or
+another workspace, or whose calling session belongs to one, runs there. A folder, configuration or
 `node_modules` of another user is `workspace-foreign`. Neither applies to a named folder.
 
 Another workspace is used only in these cases, and except for `msg send` never when a folder was named:
@@ -127,11 +127,11 @@ A report on every workspace has the usual form for each, in text below the line 
 `{"schema": 1, "workspaces": [REPORT, ...]}`. A workspace that gives no report, for example because its configuration cannot be
 read, has the entry `{"schema", "error", "reason", "workspace"}`, and in text `Not read: REASON (CODE)`. The others still show, and
 the command exits 1. A command that finds no workspace is `workspace-required`, whose
-JSON lists the known ones as `workspaces`.
+JSON lists the known ones as `workspaces`, and whose reason names those that cannot be read.
 
 The kit remembers each workspace that a command of the user succeeded in, never a linked worktree, one file each in
 `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. Only these are searched. A workspace that no
-longer exists is skipped, and so is an entry that cannot be read or whose workspace is now of another user, which `check` names with the warning
+longer exists is skipped, and so is an entry that cannot be read, is of another user or names a workspace of one, which `check` names with the warning
 `workspace-record-unreadable`. Only one of them may have a [project ID](configuration.md#projects-and-roles). A duplicate is
 `project-ambiguous`: `project rename` in one of them repairs it, and until then `--workspace` names the workspace for every
 command but `msg send`.
@@ -402,8 +402,7 @@ In a repository without `coordination-kit.json` it creates:
 - a line in `.git/info/exclude` for `/.worktrees/`, when Git does not ignore it already.
 
 In an existing workspace it leaves the settings alone and refreshes what it manages: the
-exclude lines of the root and of each project's checkout, and each checkout's
-[workspace link](configuration.md#one-workspace-per-project). In a workspace of
+exclude lines of the root and of each project's checkout. In a workspace of
 several projects the options above are `init-options-unsupported`.
 
 The text has one line per file, `Created`, `Updated` or `Kept`, then the files to commit and the next
@@ -416,7 +415,7 @@ for a workspace of one project and for one of several:
  scaffold: {workDirectory, createWorkDirectory, roleInstructions: [{address, path, action}],
             localExclude, next}}
 {schema, projects, configFile, registryFile, revision, duplicate: true, kit, commit, join,
- checkouts: [{folder, projects, link: {action, path} | null, localExclude}], unavailable: [{project, reason}]}
+ checkouts: [{folder, projects, localExclude}], unavailable: [{project, reason}]}
 ```
 
 `kit` is `{files, from, to}` after an install, else null. `commit` lists the tracked files that `init` wrote. `join` is
@@ -479,10 +478,8 @@ is close, each checkout without a Git remote as `remote-missing`, and without `P
 [`"kit": "path"`](configuration.md#the-kit-that-runs) leaves unused as `kit-unused`; a warning does not change `ok`
 or the exit status.
 
-The [workspace link](configuration.md#one-workspace-per-project) of a project's checkout outside the root's must name this
-workspace: a missing or wrong one is `link-invalid`, which `init` repairs, one whose workspace cannot be read
-is `workspace-unknown`, and a checkout of two workspaces, or a project with its own `coordination-kit.json`, is
-`project-root-conflict`. A project ID that [another workspace](configuration.md#projects-and-roles) has too is `name-taken`, naming that
+A checkout that [another known workspace](configuration.md#one-workspace-per-project) has too, or a project with its own
+`coordination-kit.json`, is `project-root-conflict`. A project ID that [another workspace](configuration.md#projects-and-roles) has too is `name-taken`, naming that
 workspace. Each role the project declares in
 `roles` needs its own [instructions](configuration.md#instructions): when its file or the root
 directory is missing, an `instructions-missing` problem; when its file is also a project's
@@ -514,7 +511,7 @@ project. Stop every session first with `session stop --all`, and run it from a p
   path of a local archive (`file:`) is adapted. With
   [`"kit": "path"`](configuration.md#the-kit-that-runs) that happens only when the old one names Delivery Kit.
   The old `package.json` stays as it is.
-- Everything in the old state folder moves, files that the kit does not know included, except `workspace.json` and the
+- Everything in the old state folder moves, files that the kit does not know included, except the
   `retired-*` folders. Locks are made again. The next `session start` writes the launch files again with the new paths.
 - The old state goes to `OLD/.coordination-kit/retired-TIME/` with the old configuration. `--workspace` with that folder and
   `msg history` reads it. Delete it when you no longer want it.
@@ -531,7 +528,7 @@ It commits nothing, and prints what to commit and which lines `.gitignore` at PA
 `.git/info/exclude` of that clone has them.
 
 The old workspace works unchanged until PATH has a verified copy of the state. A move that stopped part way finishes
-when repeated, from the old root or the checkout of any project. From that copy on until the move ends, the old store
+when repeated from the old root. From that copy on until the move ends, the old store
 refuses each write with `move-pending`.
 
 A repeat needs stopped sessions too, so `session start` and `session restart` at PATH are refused with `move-pending`
@@ -569,7 +566,7 @@ coordination-kit project add --from PATH
 
 Adds the repository at each PATH, the top of a primary Git checkout, to the workspace. The options are those of
 [`init`](#init) and take a single PATH. It adds the project to `coordination-kit.json` and creates in its checkout
-what `init` creates in the root's, with the [workspace link](configuration.md#one-workspace-per-project) to the workspace.
+what `init` creates in the root's.
 The operator and any registered session of the workspace may run it, also a [one-off session](#one-off-tasks). Any other session is
 `caller-unbound`. It works while sessions run, and commits nothing.
 
@@ -590,7 +587,6 @@ Refusals (exit 3):
   `--project`.
 - `name-taken`: another workspace has a project with the ID. Add the project alone, with `--project`.
 - `checkout-not-primary`: a PATH is not the top of a primary checkout.
-- `workspace-unknown`: the workspace that the checkout names cannot be read.
 
 #### Projects of another workspace
 
@@ -633,7 +629,6 @@ workspace with its open state, use [`project add --move`](#projects-of-another-w
 It removes:
 
 - The state directory: the wake files, connection files and wake locks of the project's sessions.
-- The [workspace link](configuration.md#one-workspace-per-project) of its checkout, when no other project of the workspace is there.
 - The registry: the project's sessions.
 - `coordination-kit.json`: the project's entry, and its addresses in `launch.delivery.notify`.
 
@@ -886,10 +881,10 @@ The sessions' other findings are in [problems of sessions](#problems-of-sessions
 and `wake-service-incompatible` report [wake service problems](service.md#compatibility) for Claude, Pi and Pi Roam.
 
 `status` and `check` report `state-missing` when the workspace was in use and its [state](configuration.md#state) is
-gone: the registry, although the store has sessions, the store, although the registry has sessions, or the content of `.coordination-kit/`, although a project's
-checkout links to this root or `init` changed its `.git/info/exclude`. Restore it from a
+gone: the registry, although the store has sessions, the store, although the registry has sessions, or the content of `.coordination-kit/`, although `init`
+changed the `.git/info/exclude` of the root. Restore it from a
 [backup](../guides/operations.md#back-up-verify-and-restore-the-store), or join the sessions again. A fresh clone has
-none of these signs, unless you added `/.worktrees/` to that file by hand; `init` ends the report. Neither has a workspace whose only project is at the root and whose `.gitignore` has
+none of these signs, unless you added `/.worktrees/` to that file by hand; `init` ends the report. Neither has a workspace whose `.gitignore` has
 `.worktrees/`.
 
 ## Sessions

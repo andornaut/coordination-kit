@@ -20,8 +20,8 @@ layered; see [source layers](../design/architecture.md#source-layers).
   including the CLI, JSON output and work files. The package exports only `./package.json` (ck-0187).
   `coordinationKitInterface` in `package.json` counts incompatible changes to what Delivery Kit reads
   (ck-0288), which checks it instead of the version (ck-0257).
-- The root is `--workspace`, else `COORDINATION_KIT_WORKSPACE`, else the working directory or the workspace that the link of its
-  checkout names (ck-0287), else the workspace of the project that the command names
+- The root is `--workspace`, else `COORDINATION_KIT_WORKSPACE`, else the working directory or the known workspace that has its
+  checkout (ck-0339), else the workspace of the project that the command names
   ([root](../reference/commands.md#root)). Global options are accepted anywhere before `--` (ck-0217).
 - One specification gives the options of a command for both parsing and help (ck-0032). `--help` on a command prints its
   syntax and summary (ck-0071).

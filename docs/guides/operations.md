@@ -149,8 +149,8 @@ Use this procedure if the workspace root is also a project. Otherwise,
 5. If the remote repository was renamed too, run `git -C NEW_ROOT remote set-url origin URL`.
 6. Update absolute paths to the old root in configuration, instructions and shell files.
 7. Run `git worktree repair` in the root, and in each project inside it, with the paths of its linked worktrees.
-8. In the new root, run `coordination-kit init`, which updates the links of the projects, and then
-   `session start` and `status`. On the page of the Pi Roam server, give the project of the workspace the
+8. In the new root, run `session start` and `status`. Then commands in its projects
+   find the new folder. On the page of the Pi Roam server, give the project of the workspace the
    new folder in its Session defaults. A Pi session goes on in a copy of its conversation, and Pi keeps the old file.
 9. A Vibe session whose folder was renamed is reported as blocked, because Vibe still works in the old one. In its
    pane, run `/cd ..` and then `/cd` with its new folder. Then run `session restart` with its address.
@@ -228,7 +228,6 @@ Work files and role instructions are the project's own and stay.
 | The package and its pin                                                          | `npm uninstall @andornaut/coordination-kit`, then commit                                                                                                                          |
 | `coordination-kit.json`                                                          | `git rm`, then commit                                                                                                                                                             |
 | `.coordination-kit/` of the root, which holds every message, question and record | Delete it: Git has no copy                                                                                                                                                        |
-| `.coordination-kit/` of the other projects' checkouts                            | Delete it                                                                                                                                                                         |
 | The lines of `init` in each `.git/info/exclude`                                  | Delete `/.worktrees/` and `/.coordination-kit/`                                                                                                                                   |
 | A connector entry in your own Claude MCP configuration                           | Delete the `coordination-kit` entry                                                                                                                                               |
 | The wake service, when no other workspace uses it                                | `systemctl --user disable --now coordination-kit`, or on macOS `launchctl bootout gui/$(id -u)/coordination-kit`, then delete its [file](getting-started.md#run-the-wake-service) |

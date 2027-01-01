@@ -18,7 +18,6 @@ import {
   loadLayout,
   STATE_DIR_NAME,
 } from "../../core/configuration/layout.ts";
-import { linkedWorkspace } from "../../core/configuration/workspaceLink.ts";
 import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { SystemPorts } from "../../launch/index.ts";
@@ -192,16 +191,12 @@ export function workspaceLayout(env: NodeJS.ProcessEnv, path: string): Layout {
 
 /**
  * The workspace that `folder`, a real path without a configuration of its own, is or was in, or
- * null: the nearest one at or above it, or the one that the link of a checkout there names.
+ * null: the nearest one at or above it.
  */
 function enclosingWorkspace(folder: string): string | null {
   for (let at = folder; ; at = dirname(at)) {
     if (exists(join(at, CONFIG_FILE_NAME))) {
       return at;
-    }
-    const linked = linkedWorkspace(at);
-    if (linked !== null) {
-      return linked;
     }
     // A move that took every project away leaves its state, and no workspace, behind.
     const state = join(at, STATE_DIR_NAME);

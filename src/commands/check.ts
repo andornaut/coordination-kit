@@ -4,7 +4,7 @@
 // own coordination-kit.json is a finding: a project belongs to exactly one root. So is a project ID
 // that another workspace of the user has. So is a role the
 // project declares in `roles` without its instructions file, or whose file is also a project's
-// instructions. So is a checkout outside the root's whose link does not name this workspace. So is
+// instructions. So is a checkout that another workspace has too. So is
 // a checkout with several Git remotes, and one whose remote has no HEAD ref. A checkout without a
 // remote is a warning. Without PROJECT, it also checks what the sessions need to launch and, with
 // `launch.delivery` set, Delivery Kit. Exits 0 when there is no problem, else 1 after its report.
@@ -22,7 +22,11 @@ import {
   titled,
 } from "../core/cli/text.ts";
 import { VERSION } from "../core/cli/version.ts";
-import { otherWorkspacesWith, unreadableRecords } from "../core/configuration/findWorkspace.ts";
+import {
+  otherWorkspacesOf,
+  otherWorkspacesWith,
+  unreadableRecords,
+} from "../core/configuration/findWorkspace.ts";
 import {
   namedRole,
   projectInstructionsPath,
@@ -34,13 +38,6 @@ import {
   type Layout,
   roleAddresses,
 } from "../core/configuration/layout.ts";
-import {
-  linkedWorkspace,
-  linkFile,
-  repositoryTop,
-  workspaceOf,
-  WorkspaceUnknown,
-} from "../core/configuration/workspaceLink.ts";
 import { systemGit, type Worktree } from "../core/git.ts";
 import { checkSessions } from "../launch/index.ts";
 import { workingDirectory } from "../registry/roleDirectory.ts";
@@ -105,40 +102,19 @@ function rootConflicts(layout: Layout, project: Project): Finding[] {
     }));
 }
 
-/** A checkout other than the root's whose link does not name this workspace. */
-function linkFindings(layout: Layout, project: Project): Finding[] {
+/** A checkout that another workspace has too. One with its own configuration is a finding already. */
+function checkoutFindings(layout: Layout, project: Project): Finding[] {
   if (project.checkout === null) {
     return [];
   }
-  const root = realpathSync(layout.root);
   const checkout = realpathSync(project.checkout);
-  // One with its own configuration is a finding already.
-  if (checkout === repositoryTop(root) || existsSync(join(checkout, CONFIG_FILE_NAME))) {
-    return [];
-  }
-  const path = relative(project.path, linkFile(checkout)).split(sep).join("/");
-  try {
-    const linked = linkedWorkspace(checkout);
-    if (linked === root) {
-      return [];
-    }
-    const owner = workspaceOf(checkout);
-    if (owner !== null) {
-      const message =
-        "the checkout belongs to another workspace too: run project remove PROJECT in one workspace";
-      return [{ code: "project-root-conflict", message, path }];
-    }
-    const problem =
-      linked === null
-        ? "the checkout has no link to this workspace"
-        : "the workspace link names a workspace that does not have this checkout";
-    return [{ code: "link-invalid", message: `${problem}: run init`, path }];
-  } catch (error) {
-    if (error instanceof WorkspaceUnknown) {
-      return [{ code: "workspace-unknown", message: error.message, path }];
-    }
-    throw error;
-  }
+  return otherWorkspacesOf(checkout, realpathSync(layout.root), checkout).map((root) => ({
+    code: "project-root-conflict",
+    message:
+      `another workspace has the checkout too, ${root}: ` +
+      "run project remove PROJECT in one of them",
+    path: ".",
+  }));
 }
 
 /**
@@ -240,7 +216,7 @@ function checkProject(
   const layoutFindings = [
     ...nameFindings(layout, project),
     ...rootConflicts(layout, project),
-    ...linkFindings(layout, project),
+    ...checkoutFindings(layout, project),
     ...instructionsFindings(layout, project),
     ...remoteFindings(project),
   ];
@@ -318,13 +294,13 @@ function sessionFindings(layout: Layout, env: NodeJS.ProcessEnv) {
   return checkSessions({ env }, roles, config);
 }
 
-/** The unusable records of the user's workspaces, whose project IDs are not compared. */
+/** The unusable records of the user's workspaces, whose projects are not known. */
 const recordWarnings = (): Problem[] =>
   unreadableRecords().map((path) => ({
     code: "workspace-record-unreadable",
     message:
-      "it cannot be read, or names a workspace that belongs to another user, so the project IDs there " +
-      "are not compared: delete it, and the next command in a workspace of yours records it again",
+      "it cannot be read, or it or the workspace that it names belongs to another user, so the projects " +
+      "there are not known: delete it, and the next command in a workspace of yours records it again",
     subject: path,
   }));
 

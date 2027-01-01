@@ -1,14 +1,13 @@
 // The projects that `init` and `project add` configure: their IDs, short names and roles.
 import { basename, join, relative, resolve } from "node:path";
 
+import { otherWorkspacesOf, realPathOr } from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
   MAX_SHORT_LENGTH,
   type ProjectEntry,
   type WorkspaceConfig,
 } from "../../core/configuration/layout.ts";
-import { workspaceOf, WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
-import { realpathIfExists } from "../../core/files/durable.ts";
 import { MAX_ID } from "../../core/limits.ts";
 import type { Json } from "../../core/validate.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
@@ -148,19 +147,6 @@ export interface AddedProject {
   readonly path: string;
 }
 
-/** The real path of a configured project, or null only for a confirmed absence. */
-function configuredRealpath(root: string, path: string): string | null {
-  const at = resolve(root, path);
-  try {
-    return realpathIfExists(at);
-  } catch (error) {
-    throw new WorkspaceUnknown(
-      "the project checkout cannot be resolved; repair access or restore it, then retry",
-      error,
-    );
-  }
-}
-
 /**
  * The projects of the raw configuration `raw`, which reads as `config`, with one for each of the
  * checkouts `directories` that has no project yet. The options `values` are those of the only one.
@@ -174,15 +160,14 @@ export function planProjects(
   const projects = { ...(raw.projects as Record<string, Json>) };
   const roles = values.role as string[] | undefined;
   const results = directories.map((directory): AddedProject => {
-    const owner = workspaceOf(directory);
-    if (owner !== null && owner !== root) {
+    if (otherWorkspacesOf(directory, root).length > 0) {
       throw new ReasonedStoreError(
         "project-root-conflict",
         "the checkout belongs to another workspace: add --move to bring it over",
       );
     }
     const found = Object.entries(config.projects).find(
-      ([, { path }]) => configuredRealpath(root, path) === directory,
+      ([, { path }]) => realPathOr(resolve(root, path)) === directory,
     );
     if (found !== undefined) {
       const conflicts = optionConflicts(...found, values);

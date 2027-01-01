@@ -62,7 +62,7 @@ export function unreadableNote(): string | null {
     ...(records.length === 0
       ? []
       : [
-          `cannot be read or names a workspace of another user, so delete it: ${records.join(", ")}`,
+          `cannot be read, or is or names a workspace of another user, so delete it: ${records.join(", ")}`,
         ]),
   ];
   return notes.length === 0 ? null : notes.join("; ");

@@ -1,13 +1,13 @@
 // The state that a workspace had and lost, for `check` and `status`. A fresh clone has none either,
 // so each finding needs a sign that this folder was in use: the store has starts of sessions, whose
-// registry then existed, or `init`, `project add` or a move prepared the checkouts of
-// this folder, each of which leaves a lock in the state folder and marks outside it.
+// registry then existed, or `init`, `project add` or a move prepared this folder, each of which leaves a
+// lock in the state folder and a line in the exclude file outside it. The record of the workspace is no
+// sign: the first command in a fresh clone writes it.
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import type { Problem } from "../core/cli/io.ts";
 import { type Layout, STATE_DIR_NAME } from "../core/configuration/layout.ts";
-import { linkedWorkspace, repositoryTop } from "../core/configuration/workspaceLink.ts";
 import { readRegistry } from "../registry/store.ts";
 import { Store, storePath } from "../store/db.ts";
 import { INIT_LOCK } from "./setup/scaffold.ts";
@@ -32,24 +32,13 @@ function storeHasSessions(layout: Layout): boolean {
   }
 }
 
-/** Whether `init` or `project add` linked a checkout to this folder, or `init` wrote its exclude line. */
-function wasInitialized({ config, root }: Layout): boolean {
-  const own = realpathSync(root);
-  const linked = Object.values(config.projects).some(({ path }) =>
-    holds(() => {
-      const checkout = repositoryTop(realpathSync(resolve(own, path)));
-      return checkout !== null && checkout !== own && linkedWorkspace(checkout) === own;
-    }),
+/** Whether `init`, `project add` or a move wrote its line to the exclude file of this folder. */
+const wasInitialized = ({ root }: Layout): boolean =>
+  holds(() =>
+    readFileSync(join(realpathSync(root), ".git", "info", "exclude"), "utf8")
+      .split(/\r?\n/u)
+      .includes("/.worktrees/"),
   );
-  return (
-    linked ||
-    holds(() =>
-      readFileSync(join(own, ".git", "info", "exclude"), "utf8")
-        .split(/\r?\n/u)
-        .includes("/.worktrees/"),
-    )
-  );
-}
 
 /** The problem of the workspace whose sessions or messages are gone, or none. */
 export function lostState(layout: Layout): Problem[] {

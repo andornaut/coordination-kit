@@ -7,6 +7,7 @@ import {
   fstatSync,
   lstatSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   type Stats,
@@ -70,11 +71,71 @@ function primaryCheckout(folder: string): string | null {
   }
 }
 
+/** The real top of the Git checkout that holds PATH, or null without one or when it cannot be looked at. */
+function checkoutOf(path: string): string | null {
+  try {
+    for (let at = realpathSync(path); ; at = dirname(at)) {
+      if (existsSync(join(at, ".git"))) {
+        return at;
+      }
+      if (at === dirname(at)) {
+        return null;
+      }
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the user owns PATH, or nothing is there. */
+const isOwn = (path: string): boolean =>
+  [undefined, process.getuid?.()].includes(lstatSync(path, { throwIfNoEntry: false })?.uid);
+
+/** Whether the workspace at ROOT, one of the user, has a project in CHECKOUT, a real path. */
+function hasCheckout(root: string, checkout: string): boolean {
+  const file = join(root, "coordination-kit.json");
+  if (![root, file, join(root, "node_modules")].every(isOwn)) {
+    return false;
+  }
+  const { projects } = JSON.parse(readFileSync(file, "utf8")) as {
+    projects: Record<string, { path: string }>;
+  };
+  return Object.values(projects).some(({ path }) => checkoutOf(resolve(root, path)) === checkout);
+}
+
 /**
- * The real path of the root that FOLDER belongs to, or null only for confirmed absence: the nearest
- * folder at or above it that holds a coordination-kit.json, or a workspace link to one. A linked Git
+ * The root of the one workspace that the kit recorded for the user and that has a project in CHECKOUT, a
+ * real path, or null. One that is gone or cannot be read counts as without it. Several throw.
+ */
+function recordedRoot(checkout: string): string | null {
+  const state = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
+  const records = join(state, "coordination-kit", "workspaces");
+  if (!existsSync(records) || !isOwn(records)) {
+    return null;
+  }
+  const roots = new Set<string>();
+  for (const name of readdirSync(records)) {
+    try {
+      const record = join(records, name);
+      const root = isOwn(record) ? readFileSync(record, "utf8").trimEnd() : "";
+      if (isAbsolute(root) && hasCheckout(root, checkout)) {
+        roots.add(realpathSync(root));
+      }
+    } catch {
+      // The others can have it.
+    }
+  }
+  if (roots.size > 1) {
+    throw new Error(`several workspaces have the checkout ${checkout}: ${[...roots].join(", ")}`);
+  }
+  return [...roots][0] ?? null;
+}
+
+/**
+ * The real path of the root that FOLDER belongs to, or null: the nearest folder at or above it that holds
+ * a coordination-kit.json, or the recorded workspace that has the Git checkout there. A linked Git
  * worktree belongs to the root of its primary checkout, whose configuration it has a copy of. Lookup
- * failures throw.
+ * failures of FOLDER throw.
  */
 export function workspaceRoot(folder: string): string | null {
   for (let at = resolve(folder); ; at = dirname(at)) {
@@ -82,16 +143,9 @@ export function workspaceRoot(folder: string): string | null {
     if (isRoot(at)) {
       return realpathSync(at);
     }
-    const link = join(at, ".coordination-kit", "workspace.json");
-    if (lstatIfExists(link) !== null) {
-      const { root } = JSON.parse(readFileSync(link, "utf8")) as { root: unknown };
-      if (typeof root !== "string" || root === "") {
-        throw new Error(".coordination-kit/workspace.json root must be a non-empty string");
-      }
-      // The link is relative to the checkout's real path.
-      const linked = resolve(realpathSync(at), root);
-      const real = realpathIfExists(linked);
-      return real !== null && isRoot(real) ? real : null;
+    const root = existsSync(join(at, ".git")) ? recordedRoot(realpathSync(at)) : null;
+    if (root !== null) {
+      return root;
     }
     if (at === dirname(at)) {
       return null;

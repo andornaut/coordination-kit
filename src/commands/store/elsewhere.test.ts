@@ -20,7 +20,6 @@ import { ELSEWHERE, OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED } from "../../core/cli/io.ts";
 import { rememberWorkspace } from "../../core/configuration/findWorkspace.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
-import { writeLink } from "../../core/configuration/workspaceLink.ts";
 import { scratchDirectory, writeFixtureJson } from "../../core/testFixtures.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { storeFixture, TECH, withStore } from "../../store/testStore.ts";
@@ -222,9 +221,6 @@ describe("msg send to another workspace", () => {
     const twin = workspace(parent, "twin");
     const below = join(twin.root, "src");
     mkdirSync(below);
-    const checkout = join(parent, "checkout");
-    mkdirSync(join(checkout, ".git"), { recursive: true });
-    writeLink(checkout, twin.root);
     damage(join(twin.root, "coordination-kit.json"));
     const send = ["--format=json", ...sent("--to", "depot")];
     const runs = [
@@ -237,7 +233,6 @@ describe("msg send to another workspace", () => {
       expect(code).toBe(EXIT_REFUSED);
       expect(err).toContain(`"error":"${error}"`);
     }
-    expect((await runCli(checkout, { HOME }, send)).code).not.toBe(EXIT_OK);
     expect(messages(there.layout)).toBe(0);
   });
 

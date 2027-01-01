@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
-import { rememberWorkspace, withProjectNames } from "../../core/configuration/findWorkspace.ts";
+import {
+  otherWorkspacesOf,
+  rememberWorkspace,
+  withProjectNames,
+} from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
   loadLayout,
@@ -15,7 +19,6 @@ import {
   STATE_DIR_NAME,
   validateConfig,
 } from "../../core/configuration/layout.ts";
-import { workspaceOf } from "../../core/configuration/workspaceLink.ts";
 import { removeStaleTemps, writeDurable } from "../../core/files/durable.ts";
 import { type GitRunner, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
@@ -110,7 +113,7 @@ function scaffoldPlan(
   repo: string,
   config: SingleProjectSettings,
 ) {
-  const plan = checkoutPlan(git, repo, repo);
+  const plan = checkoutPlan(git, repo);
   const work = workFolder(repo);
   return {
     plan,
@@ -207,7 +210,7 @@ function initProject(
         revision: registry.revision,
         roles: config.project.roles,
         scaffold: report,
-        schema: 2,
+        schema: 3,
       },
       initText,
     );
@@ -228,8 +231,7 @@ export const initWith =
       if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {
         throw new StoreError("state-dir-tracked");
       }
-      const owner = workspaceOf(repo);
-      if (owner !== null && owner !== repo) {
+      if (otherWorkspacesOf(repo, repo).length > 0) {
         throw new ReasonedStoreError(
           "project-root-conflict",
           "the checkout belongs to another workspace: run project remove PROJECT there first",
