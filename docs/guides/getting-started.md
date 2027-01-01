@@ -34,11 +34,11 @@ For a new setup, follow these steps.
 1. Install the release, which pins it in `package.json`. A project without that file gets one.
 
    ```sh
-   npm install --save-dev --ignore-scripts \
-     https://github.com/andornaut/coordination-kit/releases/download/v0.58.0/coordination-kit-0.58.0.tgz
+   npm install --save-dev --save-exact --ignore-scripts @andornaut/coordination-kit
    ```
 
-   To verify it first, see [verify a release](#verify-a-release).
+   Keep `--save-exact`: `init` reads the version from `package.json` and does not understand a range. The GitHub release
+   has the same archive, which you can [verify](#verify-a-release) and install instead.
 
 2. Ignore the state and package folders. The kit never edits `.gitignore`, and refuses to write state that Git
    would track.
@@ -65,8 +65,7 @@ branch and run `git remote set-head origin --auto`, so that the
 To type `coordination-kit` in any project, install the release globally as well:
 
 ```sh
-npm install --global --ignore-scripts \
-  https://github.com/andornaut/coordination-kit/releases/download/v0.58.0/coordination-kit-0.58.0.tgz
+npm install --global --ignore-scripts @andornaut/coordination-kit
 ```
 
 The global command runs [the version pinned by the workspace](../reference/commands.md#root).
@@ -143,7 +142,8 @@ curl -fsSLO "$release/coordination-kit-0.58.0.tgz" -O "$release/SOURCE_COMMIT" -
 sha256sum -c SHA256SUMS
 ```
 
-On macOS the last line is `shasum -a 256 -c SHA256SUMS`.
+On macOS the last line is `shasum -a 256 -c SHA256SUMS`. To install the verified file, give `npm install` its path or the
+URL of the download in place of the package name.
 
 ## Start a session
 

@@ -166,18 +166,24 @@ also moves a Pi Roam session whose folder is gone.
    [Upgrade](../reference/commands.md#upgrade) for its refusals.
 
    ```sh
-   npx --yes --ignore-scripts NEW_RELEASE_URL init
+   npx --yes --ignore-scripts @andornaut/coordination-kit@latest init
    ```
+
+   npm offers a release once it is approved there, which can be later than on GitHub.
 
    With a newer release [on `PATH`](getting-started.md#install-on-path), `coordination-kit init` does the same.
    When Delivery Kit has to change with it, `init` refuses with `kit-unsupported` before it changes anything: install
-   both together with `npm install --save-dev --ignore-scripts NEW_RELEASE_URL DELIVERY_KIT_URL`, then run `init`.
+   both together, then run `init`:
+
+   ```sh
+   npm install --save-dev --save-exact --ignore-scripts @andornaut/coordination-kit@latest @andornaut/delivery-kit@latest
+   ```
 
    If `init` reports `config-invalid`, check the reported field against the new release's
    `docs/reference/configuration.md`. Correct the configuration, commit it and run `init` again.
 
    A workspace with [`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) is upgraded, with all others like it, by
-   `npm install --global --ignore-scripts NEW_RELEASE_URL`. Do step 1 for each of them first, and the other steps in each,
+   `npm install --global --ignore-scripts @andornaut/coordination-kit@latest`. Do step 1 for each of them first, and the other steps in each,
    with `coordination-kit init`.
 
 3. Run `check`.

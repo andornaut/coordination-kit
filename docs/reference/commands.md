@@ -441,7 +441,7 @@ read or is in another workspace too, where nothing is written.
 #### Upgrade
 
 When the root's `package.json` names Coordination Kit, `init` of a newer release installs that release there
-with npm and pins it. It changes no setting and no other package. Call the new release from its archive or a
+with npm and pins it by the URL of its GitHub archive. It changes no setting and no other package. Call the new release with `npx` or a
 newer copy on `PATH`, because the installed copy is the old one; see
 [upgrade](../guides/operations.md#upgrade). It creates no `package.json`: without the entry nothing is
 installed. A failed install restores `package.json` and the lock file. A workspace with
@@ -1791,7 +1791,7 @@ JSON is `{schema, instructions}`, with the same text. Another name is a usage er
 of the copy that was called, so read it with the release to install:
 
 ```sh
-npx --yes --ignore-scripts RELEASE_URL instructions show setup
+npx --yes --ignore-scripts @andornaut/coordination-kit@latest instructions show setup
 ```
 
 | `NAME`   | Tells                                                                           |

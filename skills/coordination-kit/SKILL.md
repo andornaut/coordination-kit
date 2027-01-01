@@ -19,10 +19,7 @@ For `coordination-kit`, substitute the first available command below.
    This installs nothing in the project.
 
    ```sh
-   tag=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/andornaut/coordination-kit/releases/latest)")
-   npx --yes --ignore-scripts \
-     "https://github.com/andornaut/coordination-kit/releases/download/$tag/coordination-kit-${tag#v}.tgz" \
-     instructions show setup
+   npx --yes --ignore-scripts @andornaut/coordination-kit@latest instructions show setup
    ```
 
 If a command fails, say so with its error. Do not set up or use the kit without its guide.

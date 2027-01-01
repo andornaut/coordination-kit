@@ -54,4 +54,4 @@ The move preserves each session's address, conversation and lead.
 ## Upgrade
 
 Publish the release, then upgrade the command as in [upgrade](operations.md#upgrade), with
-`npm install --global --ignore-scripts NEW_RELEASE_URL`. Until then the workspace runs the release before it.
+`npm install --global --ignore-scripts @andornaut/coordination-kit@latest`. Until then the workspace runs the release before it.

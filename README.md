@@ -1,6 +1,7 @@
 # Coordination Kit
 
 [![CI](https://github.com/andornaut/coordination-kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/andornaut/coordination-kit/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@andornaut/coordination-kit)](https://www.npmjs.com/package/@andornaut/coordination-kit)
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
@@ -45,8 +46,7 @@ Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/co
 Or do it by hand, in the project's primary checkout:
 
 ```sh
-npm install --save-dev --ignore-scripts \
-  https://github.com/andornaut/coordination-kit/releases/download/v0.58.0/coordination-kit-0.58.0.tgz
+npm install --save-dev --save-exact --ignore-scripts @andornaut/coordination-kit
 printf '\n/.*-kit/\n/node_modules/\n' >> .gitignore
 npx --no-install coordination-kit init
 npx --no-install coordination-kit session start --harness claude
