@@ -1720,7 +1720,7 @@ null, where `running` is null when it cannot be told; `started` is true once a s
 the item, and `startedBy` is the [author](store.md#work-records) of that start or null. `plan` is where the [plan](work-files.md#plans)
 of an open item stands: `missing`, `written` (not approved) or `approved`, and null for an item that needs none or is closed. `review` is where its [review](work-files.md#reviews)
 stands: `missing`, `changes-required`, `outdated` (the item's branch or the default branch has other content than the
-reviewed one) or `passed`, and null for an item that needs none or is closed, or when the store cannot be read. An open item is a work file on the default branch, joined with
+reviewed one, or Git cannot compare them) or `passed`, and null for an item that needs none or is closed, or when the store cannot be read. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `cancelled` or
 `superseded`. A store record of a configured project without a work file keeps its item, unless the
 [summaries](#summaries) on the default branch cover it. Of a project that is not configured, as after

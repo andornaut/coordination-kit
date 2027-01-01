@@ -2,7 +2,7 @@
 // its store record, the inventory `work list` reads, with one work-file read per project and one
 // read of the store. Read-only; it reads Git history only for an open item whose needed review passed.
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { type GitRunner, refTip } from "../core/git.ts";
+import { GitError, type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { StoreError } from "../store/types.ts";
 import type { Author } from "../store/work-records/author.ts";
@@ -141,6 +141,24 @@ function inventoryItem(
   };
 }
 
+/**
+ * The state of the review that an item needs, or null. A pass that Git cannot compare with the item's
+ * branch, as one without common history, is `outdated`, so that one branch hides no other item.
+ */
+function listedReview(...args: Parameters<typeof reviewState>): ReviewState | null {
+  try {
+    return reviewState(...args)?.state ?? null;
+  } catch (error) {
+    if (
+      error instanceof GitError ||
+      (error instanceof StoreError && error.code === "project-git-failed")
+    ) {
+      return "outdated";
+    }
+    throw error;
+  }
+}
+
 /** One item per work file on the project's default branch, with its store record. */
 function projectItems(
   git: GitRunner,
@@ -179,12 +197,12 @@ function projectItems(
     }
     const review =
       storeWork.state.status === "unavailable"
-        ? undefined
-        : reviewState({ git, layout }, { file, id, project }, record);
+        ? null
+        : listedReview({ git, layout }, { file, id, project }, record);
     return {
       ...item,
       plan: planOf(layout, { file, project }, record),
-      review: review?.state ?? null,
+      review,
     };
   });
 }

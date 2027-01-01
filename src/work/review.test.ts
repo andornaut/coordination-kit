@@ -6,7 +6,17 @@ import { describe, expect, it, vi } from "vitest";
 import { writeUserConfig } from "../core/testFixtures.ts";
 import { runCli } from "../testCli.ts";
 import { workClose, workReview } from "./live.ts";
-import { commit, git, IDS, itemOf, KIT, live, liveFixture, workFile } from "./testLive.ts";
+import {
+  commit,
+  configureKit,
+  git,
+  IDS,
+  itemOf,
+  KIT,
+  live,
+  liveFixture,
+  workFile,
+} from "./testLive.ts";
 
 const WORK = `${KIT}:sk-0001`;
 const FILE = "docs/work/sk-0001.md";
@@ -237,6 +247,15 @@ describe("work review and the review that work close needs", () => {
     const { prompt } = at.lastRun();
     expect(prompt).toContain("## Plan\n\nReplace the parser.\n");
     expect(prompt).toContain("another approach than the plan's is a blocking finding");
+  });
+
+  it("needs an approved plan that only the project asks for", async () => {
+    const at = reviewed();
+    configureKit(at.root, { plan: { required: true } });
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    const refused = await at.review();
+    expect(refused.code).toBe(3);
+    expect(refused.err).toContain("work-plan-unapproved");
   });
 
   it("takes no verdict from the text of the diff", async () => {
@@ -739,6 +758,23 @@ describe("work review and the review that work close needs", () => {
     await shows("passed", null, null, `passed at commit ${head.slice(0, 12)}\n`);
     commit(at.tree, "More", { "more.txt": "new\n" });
     await shows("outdated", "needs a review", needed, "the default branch lacks the content");
+  });
+
+  it("is outdated in the lists, and fails the close, when Git cannot compare the branch", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    expect((await at.review()).code).toBe(0);
+    git(at.tree, "checkout", "-q", "--orphan", "unrelated");
+    commit(at.tree, "Start again", { "change.txt": "other\n" });
+    git(at.tree, "branch", "-q", "-f", "sk-0001", "unrelated");
+    const json = async (...argv: string[]) =>
+      (await at.run(at.kit, "--format=json", ...argv)).json as Record<string, unknown>;
+    const items = [{ id: "sk-0001", review: "outdated" }];
+    expect(await json("work", "list")).toMatchObject({ complete: true, items });
+    expect((await json("status", KIT)).work).toMatchObject([{ items }]);
+    commit(at.kit, "Complete sk-0001", DONE);
+    expect((await at.close()).err).toContain("project-git-failed");
+    expect((await at.review()).err).toContain("(review-branch-diverged)");
   });
 
   it("is checked again after the CI wait when the work file then asks for it", async () => {
