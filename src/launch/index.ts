@@ -9,7 +9,7 @@ export { movePiRoamProject, piRoamRuns, placePiRoam } from "./pi/roam.ts";
 export type { Problem as LaunchProblem } from "./problems.ts";
 export { Refusal as LaunchRefusal } from "./refusal.ts";
 export { causeText, type Report as LaunchReport } from "./report.ts";
-export { earlierRootsOf, recordEarlierRoot } from "./sessions/grouping.ts";
+export { earlierRoots, earlierRootsOf, recordEarlierRoots } from "./sessions/grouping.ts";
 export { runInstruct } from "./sessions/instruct.ts";
 export { runRegroup } from "./sessions/regroup.ts";
 export { runRestart } from "./sessions/restart.ts";

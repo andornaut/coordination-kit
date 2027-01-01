@@ -60,12 +60,12 @@ export const earlierRootsOf = (root: string): string[] =>
   rootsIn(workspaceLayout({ root }).stateDir, "earlier-roots");
 
 /**
- * Record that what MOVED to the workspace at ROOT was at EARLIER, where Codex keeps its conversations
- * until their next start.
+ * Record that what MOVED to the workspace at ROOT was at the folders EARLIER, where Codex keeps its
+ * conversations until their next start.
  */
-export function recordEarlierRoot(root: string, earlier: string, moved: Moved): void {
+export function recordEarlierRoots(root: string, earlier: readonly string[], moved: Moved): void {
   const { stateDir } = workspaceLayout({ root });
-  const roots = new Set([...rootsIn(stateDir, moved), earlier]);
+  const roots = new Set([...rootsIn(stateDir, moved), ...earlier]);
   writePrivate(resolve(stateDir, `${moved}.json`), `${JSON.stringify([...roots])}\n`);
 }
 

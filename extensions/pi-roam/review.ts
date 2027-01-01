@@ -22,7 +22,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
-import { coordinationKitPlugin, SessionWorker } from "./plugin.ts";
+import { coordinationKitPlugin, Reviewer } from "./plugin.ts";
 
 type Host = ServerRuntime["host"];
 
@@ -79,7 +79,7 @@ export async function review(
   try {
     return await host.root(
       async (ctx) =>
-        (await ctx.get(SessionWorker, { session: sessionOf(workspace) })).report(
+        (await ctx.get(Reviewer, { session: sessionOf(workspace) })).report(
           { prompt, schema },
           ctx,
         ),

@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 
 import {
   OtherPlugin,
-  outdatedPlugin,
+  otherRelease,
   roamAnswer,
   roamCommand,
   roamError,
@@ -119,7 +119,7 @@ export function placePiRoam(
 
 /**
  * What is wrong with the plugin of the server: a problem when it has another protocol, and a warning when it only is
- * older than this kit. A server that does not answer says nothing.
+ * of another release than this kit. A server that does not answer says nothing.
  */
 export function pluginFindings(
   ports: SystemPorts,
@@ -128,10 +128,10 @@ export function pluginFindings(
   const { server } = settings["pi-roam"];
   try {
     const reply = piRoam(ports, settings, { op: "list", sessions: [] }, MOVE_MS);
-    const outdated = outdatedPlugin(server, reply);
+    const other = otherRelease(server, reply);
     return {
       problems: [],
-      warnings: outdated === null ? [] : [problem("pi-roam-plugin-outdated", outdated, server)],
+      warnings: other === null ? [] : [problem("pi-roam-plugin-different", other, server)],
     };
   } catch (error) {
     return {
@@ -201,6 +201,7 @@ export function observePiRoam(
           state: "live",
           requestedMode: session.mode,
           busy: row.state === "working",
+          ...(row.asks === true ? { waitsForAnswer: true } : {}),
           ...(row.name === session.title ? {} : { missingMarkers: true }),
         };
       case "archived":

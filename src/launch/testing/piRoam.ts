@@ -46,9 +46,6 @@ export function fakePiRoam() {
     if (!session) {
       return { ok: false, error: "no such session" };
     }
-    if (request.op === "asks") {
-      return ok({ asks: session.asks === true });
-    }
     if (request.op === "name") {
       session.name = request.name;
     } else if (request.op === "move") {

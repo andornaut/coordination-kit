@@ -134,6 +134,10 @@ export async function busyReason(
   if (shown !== null || session.busy) {
     return shown ?? BUSY;
   }
+  // An archive would close what a Pi Roam session asked.
+  if (session.waitsForAnswer) {
+    return PROMPT_REASONS.question;
+  }
   const running = await thread();
   if (running) {
     return running;

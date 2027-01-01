@@ -1,14 +1,7 @@
 // The call of a model that reviews a work item, in the worker of a session made for it. The call is not
 // a turn of the session: the model gets the prompt, without instructions or skills of the user, and one
 // tool whose arguments are the report. Nothing runs a tool.
-import {
-  allow,
-  constant,
-  type contribute,
-  deny,
-  SessionRequests,
-  until,
-} from "@earendil-works/pi-roam/v1";
+import { allow, constant, type contribute, deny, until } from "@earendil-works/pi-roam/v1";
 import {
   defineExtension,
   defineTask,
@@ -17,7 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 
-import { coordinationKitPlugin, SessionWorker } from "./plugin.ts";
+import { coordinationKitPlugin, Reviewer } from "./plugin.ts";
 
 const TOOL = "report";
 const SYSTEM =
@@ -85,16 +78,13 @@ export const reviewExtension = defineExtension({
   tasks: [ReviewTask],
 });
 
-/** Serve {@link SessionWorker} on the worker of a session, for the server alone. */
-export function serveSession(host: Parameters<typeof contribute>[0]): void {
+/** Serve the reviewer on the worker of a session, for the server alone. */
+export function serveReviewer(host: Parameters<typeof contribute>[0]): void {
   host.serve(
-    SessionWorker,
-    ({ session }, _principal, _admitted, self) => {
+    Reviewer,
+    (_params, _principal, _admitted, self) => {
       const harness = self.registry(SessionHarness);
-      const requests = self.get(SessionRequests, { session });
       return {
-        asks: async (_args, ctx) =>
-          (await requests.page({ closed: false, limit: 1 }, ctx)).rows.length > 0,
         report: async ({ prompt, schema }, ctx) => {
           const open = (await until(harness, (value) => value !== undefined, ctx))!;
           await open.ready(ctx);
@@ -118,7 +108,7 @@ export function serveSession(host: Parameters<typeof contribute>[0]): void {
     },
     {
       admit: (_params, { kind }) =>
-        constant(kind === "server" ? allow({}) : deny("only the server asks this")),
+        constant(kind === "server" ? allow({}) : deny("only the server asks for a review")),
     },
   );
 }

@@ -147,7 +147,7 @@ test("a missing tmux or harness is a warning when a session or a setting needs i
   assert.deepEqual(found({ harnesses: { vibe: {} } }), ["tmux-unavailable", "harness-unavailable"]);
 });
 
-test("the Pi Roam plugin is a problem with another protocol, and a warning only when it is older", (t) => {
+test("the Pi Roam plugin is a problem with another protocol, and a warning with only another release", (t) => {
   const { ports, run } = workspace(t);
   const { piRoam, roam } = fakePiRoam();
   ports.piRoam = piRoam;
@@ -170,8 +170,14 @@ test("the Pi Roam plugin is a problem with another protocol, and a warning only 
     [
       { protocol: PLUGIN_PROTOCOL, version: "0.1.0" },
       [],
-      ["pi-roam-plugin-outdated"],
+      ["pi-roam-plugin-different"],
       `games is version 0\\.1\\.0, older than this kit, \\S+\\. ${replace}`,
+    ],
+    [
+      { protocol: PLUGIN_PROTOCOL, version: "99.0.0" },
+      [],
+      ["pi-roam-plugin-different"],
+      `newer than this kit, \\S+\\. Upgrade .* ${release} init, .* --global .* ${release}$`,
     ],
   ] as const) {
     roam.plugin = plugin;
@@ -179,8 +185,6 @@ test("the Pi Roam plugin is a problem with another protocol, and a warning only 
     assert.deepEqual([codes(result), codes({ problems: result.warnings })], [problems, warnings]);
     assert.match([...result.problems, ...result.warnings][0]!.message, new RegExp(message));
   }
-  roam.plugin = { protocol: PLUGIN_PROTOCOL, version: "99.0.0" };
-  assert.deepEqual(found(), none);
   roam.failure = "its socket does not answer: ENOENT";
   assert.deepEqual(found(), none);
 });

@@ -32,7 +32,7 @@ import { installKit } from "../testing/installedKit.ts";
 import { writeSettings } from "../testing/settings.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
 import type { SessionContext } from "./context.ts";
-import { recordEarlierRoot, runDetachedFor } from "./grouping.ts";
+import { recordEarlierRoots, runDetachedFor } from "./grouping.ts";
 import { runInstruct } from "./instruct.ts";
 import { marker } from "./plan.ts";
 import { runRegroup } from "./regroup.ts";
@@ -625,8 +625,8 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   let idle = false;
   const writes: string[] = [];
   ports.codexThreadGroup = async () => ({ directory, idle });
-  recordEarlierRoot(root, "/first", "earlier-roots");
-  recordEarlierRoot(root, "/second", "project-roots");
+  recordEarlierRoots(root, ["/first"], "earlier-roots");
+  recordEarlierRoots(root, ["/second"], "project-roots");
   ports.codexThreadGrouping = async (_socket, target, verify) => {
     assert.deepEqual(target.earlierRoots, ["/first", "/second"]);
     verify();

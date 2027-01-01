@@ -60,7 +60,7 @@ import {
   type LaunchProblem,
   LaunchRefusal,
   moveDelivery,
-  recordEarlierRoot,
+  recordEarlierRoots,
   type SystemPorts,
   whileReplaceable,
 } from "../launch/index.ts";
@@ -537,7 +537,7 @@ function finish(
     }
     rmdirSync(arriving(to));
   }
-  recordEarlierRoot(to, from, "earlier-roots");
+  recordEarlierRoots(to, [from], "earlier-roots");
   wrote("state");
   for (const copy of copies.filter((file) => !existsSync(file.to) && existsSync(file.from))) {
     checkCreatable(to, copy.to);

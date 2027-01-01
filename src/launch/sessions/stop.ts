@@ -15,7 +15,7 @@ import {
   workspaceDk,
 } from "../delivery/deliveryRunner.ts";
 import { viewEditor } from "../panes/editor.ts";
-import { namePrompt, PROMPT_REASONS } from "../panes/prompt.ts";
+import { namePrompt } from "../panes/prompt.ts";
 import { sendKeys } from "../panes/tmux.ts";
 import { piRoam } from "../pi/roam.ts";
 import { type Problem, problem, restartCommand } from "../problems.ts";
@@ -341,16 +341,6 @@ class Stopper {
   }
 }
 
-/** Why an idle Pi Roam SESSION waits, or null: an archive would close what it asked the user. */
-function askedReason({ ports, settings }: SessionContext, session: Session): string | null {
-  const { conversation, harness, state } = session;
-  return harness === "pi-roam" &&
-    state === "live" &&
-    piRoam(ports, settings, { op: "asks", session: conversation }).asks === true
-    ? PROMPT_REASONS.question
-    : null;
-}
-
 /** Stop the sessions NAMES at the same time, under the lifecycle lock of the caller. */
 export async function stopSessions(
   context: SessionContext,
@@ -561,8 +551,7 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
             (await returned?.(now, session.name).catch(() => false))
               ? null
               : // A job that a finished session left, such as a server, would keep it for good.
-                ((await busyReason(now, target(session), { jobs: returned === undefined })) ??
-                askedReason(now, session)),
+                busyReason(now, target(session), { jobs: returned === undefined }),
         }),
     patient: returned !== undefined,
     together: waitsForAll,

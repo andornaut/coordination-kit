@@ -37,20 +37,24 @@ export class MissingPiRoam extends RoamRefusal {
   }
 }
 
-/**
- * The plugin of SERVER has another PROTOCOL than this kit: an older one is replaced, and a newer one, of the release
- * VERSION, serves other workspaces, so this one is upgraded.
- */
+/** Upgrades the kit of the workspace to the release VERSION, as a newer plugin serves other workspaces too. */
+const upgradeCommands = (version: unknown): string => {
+  const release = `${RELEASES}/v${String(version)}/coordination-kit-${String(version)}.tgz`;
+  return (
+    "Upgrade Coordination Kit in this workspace: run in its root " +
+    `npx --yes --ignore-scripts ${release} init, or with "kit": "path" ` +
+    `npm install --global --ignore-scripts ${release}`
+  );
+};
+
+/** The plugin of SERVER, of the release VERSION, has another PROTOCOL than this kit. */
 export class OtherPlugin extends RoamRefusal {
   constructor(server: string, protocol: number, version: unknown) {
-    const release = `${RELEASES}/v${String(version)}/coordination-kit-${String(version)}.tgz`;
     super(
       protocol < PLUGIN_PROTOCOL
         ? `The plugin of Pi Roam server ${server} is too old for this kit. Run ${replaceCommands(server)}`
         : `The plugin of Pi Roam server ${server} needs a newer kit: protocol ${protocol}, this kit ` +
-            `${PLUGIN_PROTOCOL}. Upgrade Coordination Kit in this workspace: run in its root ` +
-            `npx --yes --ignore-scripts ${release} init, or with "kit": "path" ` +
-            `npm install --global --ignore-scripts ${release}`,
+            `${PLUGIN_PROTOCOL}. ${upgradeCommands(version)}`,
     );
   }
 }
@@ -146,15 +150,14 @@ export function roamResult(server: string, op: string, reply: unknown): Record<s
   return answer;
 }
 
-/**
- * What to do when the plugin that gave REPLY is older than this kit, or null. A newer one is right, because one plugin
- * serves the workspaces of every release with its protocol.
- */
-export const outdatedPlugin = (
-  server: string,
-  { version }: Record<string, unknown>,
-): string | null =>
-  olderVersion(String(version), workspacePackage.version)
-    ? `The plugin of Pi Roam server ${server} is version ${String(version)}, older than this kit, ` +
-      `${workspacePackage.version}. Run ${replaceCommands(server)}`
-    : null;
+/** What to do when the plugin that gave REPLY works but is of another release than this kit, or null. */
+export function otherRelease(server: string, { version }: Record<string, unknown>): string | null {
+  const own = workspacePackage.version;
+  if (version === own) {
+    return null;
+  }
+  const plugin = `The plugin of Pi Roam server ${server} is version ${String(version)}`;
+  return olderVersion(String(version), own)
+    ? `${plugin}, older than this kit, ${own}. Run ${replaceCommands(server)}`
+    : `${plugin}, newer than this kit, ${own}. ${upgradeCommands(version)}`;
+}

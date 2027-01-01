@@ -183,7 +183,7 @@ also moves a Pi Roam session whose folder is gone.
 3. Run `check`.
 4. Run `session restart --all`, or `session start` after a stop. Wakes use the new release
    at once, but a session keeps the rules it was told, and Pi the extension that it loaded. For Pi Roam, [move the plugin to the new release tag](run-sessions.md#set-up-pi-roam) before
-   the restart when `check` says that it is older. One plugin serves workspaces of several releases, so leave a newer one.
+   the restart when `check` says that it is older. Leave a newer one, which other workspaces need.
 5. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.
 
 The [wake service](../reference/service.md#division-of-work) runs the copy of the kit that printed its unit. Upgrading a

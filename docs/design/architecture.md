@@ -209,9 +209,11 @@ Stopping archives a session, and a missing session is not replaced.
 One plugin serves every workspace of a server, and they upgrade at different times. So every answer has a protocol
 number (`extensions/pi-roam/protocol.ts`), which only an incompatible change of the operations raises, and the version of
 the plugin. The kit refuses another protocol: an older plugin has to be replaced, and a newer one needs a newer kit in
-this workspace. `check` and `status` warn about a plugin that is older than the kit, and not about a newer one. Only the worker of a
-session can read the requests that wait for the user, and asking an idle session starts its worker. So `session stop` asks for
-them, just before it would end an idle session, and `status` does not.
+this workspace. `check` and `status` warn when only the release differs, with the same advice.
+
+Only the worker of a session can read the list of its requests, and asking an idle session starts its worker. So the
+plugin reads the Inbox of the server's owner, as the owner, for the sessions that wait for the user. An archive closes
+what a session asked, so `session stop` waits for the answer.
 
 ### Stopping
 

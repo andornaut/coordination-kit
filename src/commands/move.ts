@@ -37,7 +37,7 @@ import { fsyncDirectory, writeJsonDurable } from "../core/files/durable.ts";
 import type { LockHandle } from "../core/files/lock.ts";
 import { type GitRunner, repositoryTop, systemGit } from "../core/git.ts";
 import { ValidationError } from "../core/validate.ts";
-import { recordEarlierRoot } from "../launch/index.ts";
+import { earlierRoots, recordEarlierRoots } from "../launch/index.ts";
 import type { Registry, SessionRecord } from "../registry/schema.ts";
 import {
   projectKey,
@@ -443,7 +443,9 @@ function applyMove(
     ...sessions.filter(({ name }) => !plan.sessions.some((session) => session.name === name)),
   ];
   addSessions(context, sides.target, config, joining);
-  recordEarlierRoot(plan.to, plan.from, "project-roots");
+  // Without a start since an earlier move, Codex has the conversations under a root before this one.
+  const roots = earlierRoots(join(source.layout.varDir, "launch"));
+  recordEarlierRoots(plan.to, [...roots, plan.from], "project-roots");
   wrote("target registry");
   excludes.forEach(applyCheckout);
   wrote("checkouts");

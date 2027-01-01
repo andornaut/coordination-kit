@@ -215,6 +215,7 @@ test("a stop without --now cuts no turn that begins at its end, nor closes what 
   await run(start, ...ROAM);
   const [session] = [...roam.sessions.values()];
   session!.asks = true;
+  assert.equal((await run(readStatus)).report.sessions[0].waitsForAnswer, true);
   const began = clock.now();
   clock.at(began + 5000, () => (session!.asks = false));
   let turn = 0;
@@ -243,7 +244,10 @@ test("a server that is down or missing blocks the session", async (t) => {
     /games is version 0\.1\.0, older .* plugin install \S+ --yes --pi games$/,
   );
   roam.plugin = {};
-  const other = (await run(readStatus)).report.problems[0];
+  const {
+    problems: [other, ...others],
+  } = (await run(readStatus)).report;
+  assert.deepEqual(others, []);
   assert.match(
     other.message,
     /games is too old for this kit\. Run .* plugin install \S+ --yes --pi games$/,
@@ -273,7 +277,22 @@ test("a stopped session needs no server to be stopped again", async (t) => {
   roam.failure = "its socket does not answer: ENOENT";
   const { code, report } = await run(stop, ...ROAM);
   assert.deepEqual([code, report.sessions[0].action], [0, "already-stopped"]);
+  assert.deepEqual((await run(readStatus)).report.problems, []);
   assert.deepEqual((await run(readStatus)).report.sessions[0].state, "stopped");
+});
+
+test("status reports a plugin that does not fit also when every session is stopped", async (t) => {
+  const { roam, run } = world(t);
+  await run(start, ...ROAM);
+  await run(stop, ...ROAM);
+  roam.plugin = {};
+  const { problems, sessions } = (await run(readStatus)).report;
+  assert.equal(sessions[0].state, "stopped");
+  assert.deepEqual(
+    problems.map(({ code, subject }: any) => [code, subject]),
+    [["pi-roam-unavailable", "default"]],
+  );
+  assert.match(problems[0].message, /is too old for this kit\. Run .* plugin install /);
 });
 
 test("a start says once what several addresses need of the server", async (t) => {

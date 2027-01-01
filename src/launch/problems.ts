@@ -19,7 +19,7 @@ export type ProblemCode =
   | "connector-invalid"
   | "tmux-unavailable"
   | "harness-unavailable"
-  | "pi-roam-plugin-outdated"
+  | "pi-roam-plugin-different"
   | "pi-roam-unavailable"
   | "harness-not-updated"
   | "pi-roam-defaults-not-set"

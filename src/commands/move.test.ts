@@ -328,6 +328,19 @@ describe("moving projects", () => {
     expect(problems.map(({ code }) => code)).not.toContain("project-root-conflict");
   });
 
+  it("keeps the roots that a project left in earlier moves", async () => {
+    const { base, hub, old } = workspaces();
+    const third = join(base, "third");
+    repository(third);
+    writeFixtureJson(join(third, "coordination-kit.json"), {
+      projects: { third: { path: "." } },
+      schema: 4,
+    });
+    await move(old, hub, [GAME]);
+    await move(hub, third, [GAME]);
+    expect(earlierRoots(join(third, ".coordination-kit", "launch"))).toEqual([old, hub]);
+  });
+
   it("moves a project back with the items that are still open", async () => {
     const { hub, old } = workspaces();
     const ids = await openItems(old);

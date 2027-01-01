@@ -284,7 +284,7 @@ type Converse = (
 ) => void;
 
 const PEER_NAMES = [
-  "bool",
+  "RequestInbox",
   "BACKGROUND_CONTEXT",
   "method",
   "obj",

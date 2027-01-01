@@ -151,6 +151,12 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
     (session) =>
       session.pane && (session.waitsForAnswer || (session.state === "blocked" && !passes(session))),
   );
+  const roam = sessions.filter(({ harness }) => harness === "pi-roam");
+  // A session that could not be observed has the cause. A stopped one has none.
+  const plugin =
+    roam.length > 0 && roam.every(({ problemCode }) => problemCode !== "pi-roam-unavailable")
+      ? pluginFindings(context.ports, settings)
+      : { problems: [], warnings: [] };
   return {
     changing,
     sessions: sessions.map((session) => {
@@ -176,15 +182,11 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
       ...(sessions.some(({ harness }) => harness === "claude")
         ? remoteOriginProblems(settings, root)
         : []),
+      ...plugin.problems,
       ...(unanswered
         ? [problem("delivery-unavailable", String(delivery.runner?.reason), "delivery-kit")]
         : []),
     ],
-    // A server that could not be asked is a problem above already.
-    warnings: sessions.some(
-      ({ harness, problemCode }) => harness === "pi-roam" && problemCode !== "pi-roam-unavailable",
-    )
-      ? pluginFindings(context.ports, settings).warnings
-      : [],
+    warnings: plugin.warnings,
   };
 }

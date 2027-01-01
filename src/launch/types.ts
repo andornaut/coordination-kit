@@ -149,7 +149,7 @@ export interface Session {
   mode: PermissionMode;
   state?: SessionState;
   reason?: string;
-  /** Whether a live Claude or Codex session waits for the answer of the user. */
+  /** Whether a live Claude, Codex or Pi Roam session waits for the answer of the user. */
   waitsForAnswer?: boolean;
   /** The problem code of a blocked session, when it has its own. */
   problemCode?: ProblemCode;
@@ -336,8 +336,6 @@ export type RoamRequest =
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
   | { op: "move"; session: string; folder: string }
-  /** Whether the user has to answer a request of the session, which an idle one starts for. */
-  | { op: "asks"; session: string }
   /** With IFIDLE the server leaves a session alone that works. */
   | { op: "archive"; session: string; ifIdle?: boolean }
   | { op: "restore"; session: string };

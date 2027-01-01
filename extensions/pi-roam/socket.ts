@@ -20,11 +20,10 @@
 //                                               workspace, or with FROM as FOLDER after a rename. "found"
 //                                               is whether a project has them now; refused when several
 //                                               have the folder FROM
-//   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
-//                                               idle, working, archived or missing
-//   {"op":"asks","session"}                     {"asks"}: whether the session waits for the user to answer
-//                                               a request of its tools. Only its worker may look, so an
-//                                               idle one starts
+//   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state","asks"}]}, the
+//                                               state idle, working, archived or missing. "asks" is
+//                                               whether a live one waits for the owner of the server to
+//                                               answer a request of its tools, which an archive closes
 //   {"op":"name","session","name"}
 //   {"op":"move","session","folder"}            the session works in FOLDER from its next turn, unless
 //                                               its folder exists in the same workspace already; refused
@@ -49,6 +48,8 @@ import {
   type Context,
   contribute,
   reportError,
+  type RequestId,
+  RequestInbox,
   SelectionList,
   type SessionId,
   sessionOf,
@@ -71,7 +72,7 @@ import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-
 
 import { findProject, moveProject, setDefaults } from "./defaults.ts";
 import manifest from "./plugin.json" with { type: "json" };
-import { coordinationKitPlugin, SessionWorker } from "./plugin.ts";
+import { coordinationKitPlugin } from "./plugin.ts";
 import { PLUGIN_PROTOCOL } from "./protocol.ts";
 import { isReview, removeReview, review } from "./review.ts";
 import { hasSession, workspaceRoot } from "./root.ts";
@@ -281,7 +282,33 @@ async function project(request: Request, ctx: Root) {
   return { found: await moveProject(await projects(ctx), wanted, ctx) };
 }
 
-async function list(request: Request, ctx: Root) {
+/**
+ * The sessions whose requests wait in the Inbox of the server's owner. Only people have one. The socket is the
+ * owner's too, because only their system user reaches it.
+ */
+async function askingSessions(ctx: Root, host: ServerRuntime["host"]): Promise<Set<string>> {
+  const things = await ctx.get(Things, {});
+  const owner = { kind: "person", name: "", person: await things.owner({}, ctx) } as const;
+  return host.root(
+    async (root) => {
+      const inbox = await root.get(RequestInbox, {});
+      const asking = new Set<string>();
+      let after: { after?: RequestId } = {};
+      for (;;) {
+        const { next, rows } = await inbox.actionablePage({ ...after, limit: 100 }, root);
+        rows.forEach(({ conversation }) => conversation && asking.add(conversation.session));
+        if (next === undefined) {
+          return asking;
+        }
+        after = { after: next };
+      }
+    },
+    ctx,
+    { principal: owner },
+  );
+}
+
+async function list(request: Request, ctx: Root, host: ServerRuntime["host"]) {
   const { sessions } = request;
   if (!Array.isArray(sessions) || !sessions.every((id) => typeof id === "string")) {
     throw new Error("sessions must be an array of session IDs");
@@ -299,6 +326,7 @@ async function list(request: Request, ctx: Root) {
       row.attention,
     ]),
   );
+  const asking = live.length === 0 ? new Set() : await askingSessions(ctx, host);
   return {
     sessions: await Promise.all(
       (sessions as WorkspaceId[]).map(async (session) => {
@@ -310,16 +338,15 @@ async function list(request: Request, ctx: Root) {
         }
         const info = (await ctx.get(Workspace, { workspace: session })).info.value;
         const state = facts.get(session) === "working" ? "working" : "idle";
-        return { name: info.present ? info.name : null, session, state };
+        return {
+          asks: asking.has(session),
+          name: info.present ? info.name : null,
+          session,
+          state,
+        };
       }),
     ),
   };
-}
-
-async function asks(request: Request, ctx: Root) {
-  const session = text(request, "session") as SessionId;
-  const worker = await ctx.get(SessionWorker, { session }, { readyTimeout: STOP_MS });
-  return { asks: await worker.asks({}, ctx) };
 }
 
 async function rename(request: Request, ctx: Root) {
@@ -371,17 +398,13 @@ async function move(request: Request, ctx: Root) {
   return {};
 }
 
-async function moveArchive(
-  parent: WorkspaceId,
-  workspace: WorkspaceId,
-  archived: boolean,
-  ctx: Root,
-) {
-  const above = withTicks(await ctx.get(Workspace, { workspace: parent }), "move");
-  if (!above) {
+/** The workspace PARENT of the session WORKSPACE, in which that can be archived and restored. */
+async function above(parent: WorkspaceId, workspace: WorkspaceId, ctx: Root) {
+  const held = withTicks(await ctx.get(Workspace, { workspace: parent }), "move");
+  if (!held) {
     throw new Error(`session ${workspace} cannot be archived or restored`);
   }
-  await above.archiveWorkspace({ archived, workspace }, ctx);
+  return held;
 }
 
 async function archive(request: Request, ctx: Root) {
@@ -391,8 +414,10 @@ async function archive(request: Request, ctx: Root) {
   if (!info.present || info.parent === null) {
     throw new Error(`session ${session} does not exist or is archived`);
   }
+  const parent = await above(info.parent, session, ctx);
   const working = async () =>
     (await things.factsOf({ rows: [session] }, ctx))[0]?.attention === "working";
+  // Nothing but the archive follows this for an idle session, so that hardly a turn can begin in between.
   const interrupted = await working();
   if (interrupted && request.ifIdle === true) {
     return { archived: false };
@@ -419,7 +444,7 @@ async function archive(request: Request, ctx: Root) {
       await sleep(100, ctx);
     }
   }
-  await moveArchive(info.parent, session, true, ctx);
+  await parent.archiveWorkspace({ archived: true, workspace: session }, ctx);
   return { archived: true, interrupted };
 }
 
@@ -435,7 +460,9 @@ async function restore(request: Request, ctx: Root) {
   // Pi Roam tells server code no archived session's place, and refuses a restore through another
   // one.
   for (const parent of [...(await projects(ctx)).map(({ workspace }) => workspace), pi]) {
-    await moveArchive(parent, session, false, ctx).catch(() => undefined);
+    await above(parent, session, ctx)
+      .then((held) => held.archiveWorkspace({ archived: false, workspace: session }, ctx))
+      .catch(() => undefined);
     if ((await archived()) === false) {
       return {};
     }
@@ -443,9 +470,11 @@ async function restore(request: Request, ctx: Root) {
   throw new Error(`session ${session} has no live project; restore its project in Pi Roam`);
 }
 
-const OPERATIONS = new Map<unknown, (request: Request, ctx: Root) => Promise<object>>([
+const OPERATIONS = new Map<
+  unknown,
+  (request: Request, ctx: Root, host: ServerRuntime["host"]) => Promise<object>
+>([
   ["archive", archive],
-  ["asks", asks],
   ["create", create],
   ["defaults", defaults],
   ["list", list],
@@ -526,7 +555,7 @@ export function serveSocket(host: Parameters<typeof contribute>[0]): void {
         if (!operation) {
           throw new Error(`unknown op ${String(request.op)}`);
         }
-        const answer = () => runtime.value.host.root((server) => operation(request, server), ctx);
+        const answer = () => roam.root((server) => operation(request, server, roam), ctx);
         let result: object;
         if (request.op === "create") {
           const turn = creating.then(answer, answer);
