@@ -81,8 +81,8 @@ and the reasons. Planned:
 
 - [Wakes and one-off sessions for Vibe](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0341.md)
 - [Support for Grok Build](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0338.md), formerly the
-  Cursor CLI. Its reviews will need an xAI API key or a model endpoint of your own, because Grok Build returns no
-  structured answers through a Cursor sign-in.
+  Cursor CLI. It will not run `work review`, because it
+  returns no structured answers through a Cursor sign-in.
 
 ## Use it with Pi and Pi Roam
 
